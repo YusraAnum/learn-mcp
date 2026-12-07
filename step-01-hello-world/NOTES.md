@@ -78,3 +78,14 @@ step-01-hello-world/
 - **Two tools:**
   - `greet` — required `name` string → returns friendly greeting
   - `get_time` — optional `timezone` (IANA name) → returns current time in that zone
+
+
+  ## Reflection
+
+1. What I learned: I learned that an MCP server can be deployed on Cloudflare and connected to both Claude and ChatGPT. The server is stateless, which means it treats every request as a new one and does not remember the previous request. When ChatGPT replied with "Hello, Yusra!", I understood that even a small tool can become a real app.
+2. What was hard and how I got past it: Running the tests took the most time. Vitest failed because the Cloudflare plugin was set up the old way (cloudflarePool). I switched to the cloudflareTest plugin from the current Cloudflare docs, made the test call the real Worker (exports.default.fetch), and changed the Worker's export default into an object. After that, the test with 20 concurrent requests passed.
+3. What I will learn next on my own: I want to learn authentication, because right now my server lets anyone call it, and I had to choose "No authentication" in ChatGPT. I want to learn how to protect a server with login (Step 04).
+
+## Practice
+
+Practice:  1 B, 2 D, 3 A, 4 C, 5 A, 6 C, 7 B, 8 D, 9 B, 10 Cs
