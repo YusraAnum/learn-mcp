@@ -1,0 +1,3 @@
+# Step 02: Tool Design — Local environment variables
+# Copy this file to .dev.vars and fill in any needed values.
+# No secrets needed for this step (no auth, no databases yet).
