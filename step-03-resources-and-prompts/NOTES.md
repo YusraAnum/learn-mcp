@@ -48,7 +48,7 @@ curl -s -X POST http://127.0.0.1:8789/mcp -H 'Content-Type: application/json' -H
 
 1. What I learned: I learned the difference between MCP Tools, Resources, and Prompts, and how they help AI applications access and use information.
 
-2. What was challenging: 2. What was challenging: I faced difficulties setting up the MCP Inspector and testing list-changed notifications. I fixed the folder-path issue and successfully started my local server. However, the notification test returned a "Method not found" error, which I documented for further investigation.
+2. What was challenging:  I faced difficulties setting up the MCP Inspector and testing list-changed notifications. I fixed the folder-path issue and successfully started my local server. However, the notification test returned a "Method not found" error, which I documented for further investigation.
 
 3. What I want to learn next: In Step 04, I want to learn MCP Authentication, understand how secure access works, and learn how to protect my MCP server.
 
