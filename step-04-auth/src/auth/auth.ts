@@ -60,6 +60,26 @@ export function createAuth(database: D1Database | DatabaseSync) {
       requireEmailVerification: false,
     },
 
+    // Limits password guessing and client-registration floods. Better Auth
+    // turns this on only when NODE_ENV is "production", which a Worker never
+    // sets, and its default store is in-memory, which a Worker loses between
+    // requests. So: always on, counted in D1 (the rateLimit table).
+    // Built-in rules: sign-in and sign-up 3 per 10 s per IP.
+    rateLimit: {
+      enabled: true,
+      storage: "database",
+      customRules: {
+        "/oauth2/register": { window: 60, max: 10 },
+      },
+    },
+
+    advanced: {
+      // The client's IP, for rate limiting and session records. Cloudflare
+      // sets cf-connecting-ip itself and overwrites any value a client sends;
+      // the default x-forwarded-for can be faked by any client.
+      ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },
+    },
+
     // /token is the jwt() plugin's session-to-JWT endpoint. MCP clients get
     // their tokens from /oauth2/token instead, so we switch the other one off.
     disabledPaths: ["/token"],
@@ -101,7 +121,11 @@ export function createAuth(database: D1Database | DatabaseSync) {
     plugins: [
       // Companies (tenants) and roles. creatorRole makes the creator an admin,
       // matching the step's member/admin roles (the plugin's default is "owner").
-      organization({ creatorRole: "admin" }),
+      // requireEmailVerificationOnInvitation: emails aren't verified in step 4,
+      // so without it someone could sign up with a colleague's address first
+      // and accept the invitation meant for them. Invitations stay unusable
+      // until email verification is added.
+      organization({ creatorRole: "admin", requireEmailVerificationOnInvitation: true }),
 
       // Signs access tokens as JWTs and publishes the public keys at
       // /api/auth/jwks, so /mcp can verify a token without a database call.

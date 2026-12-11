@@ -22,6 +22,13 @@ import {
 } from "./tools/notes";
 import { NotesStore } from "./notes-store";
 
+// Helper: record an unexpected tool failure for the Worker's logs. Only the
+// tool name and the error's name and message: never arguments, note text or tokens.
+function logToolError(tool: string, error: unknown): void {
+  const err = error instanceof Error ? error : new Error(String(error));
+  console.error(JSON.stringify({ event: "tool_error", tool, error: err.name, message: err.message }));
+}
+
 // Helper: generate a UUID v4
 function generateId(): string {
   return crypto.randomUUID();
@@ -225,13 +232,15 @@ const handler = createMcpHandler(
             content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
             structuredContent: result,
           };
-        } catch (error: any) {
+        } catch (error) {
+          // Details go to the Worker log (no note content or tokens), not to the model.
+          logToolError("list_notes", error);
           return {
             isError: true,
             content: [
               {
                 type: "text",
-                text: `Failed to list notes: ${error.message || String(error)}. Please try again.`,
+                text: `Failed to list notes because of a server error. Please try again.`,
               },
             ],
           };
@@ -281,13 +290,15 @@ const handler = createMcpHandler(
             content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
             structuredContent: result,
           };
-        } catch (error: any) {
+        } catch (error) {
+          // Details go to the Worker log (no note content or tokens), not to the model.
+          logToolError("get_note", error);
           return {
             isError: true,
             content: [
               {
                 type: "text",
-                text: `Failed to retrieve note ${input.id}: ${error.message || String(error)}. Please check the note ID and try again.`,
+                text: `Failed to retrieve note ${input.id} because of a server error. Please try again.`,
               },
             ],
           };
@@ -339,13 +350,15 @@ const handler = createMcpHandler(
             content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
             structuredContent: result,
           };
-        } catch (error: any) {
+        } catch (error) {
+          // Details go to the Worker log (no note content or tokens), not to the model.
+          logToolError("create_note", error);
           return {
             isError: true,
             content: [
               {
                 type: "text",
-                text: `Failed to create note: ${error.message || String(error)}. Please check the input and try again.`,
+                text: `Failed to create the note because of a server error. Please try again.`,
               },
             ],
           };
@@ -398,13 +411,15 @@ const handler = createMcpHandler(
             content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
             structuredContent: result,
           };
-        } catch (error: any) {
+        } catch (error) {
+          // Details go to the Worker log (no note content or tokens), not to the model.
+          logToolError("delete_note", error);
           return {
             isError: true,
             content: [
               {
                 type: "text",
-                text: `Failed to delete note ${input.id}: ${error.message || String(error)}. Please check the note ID and try again.`,
+                text: `Failed to delete note ${input.id} because of a server error. Please try again.`,
               },
             ],
           };
@@ -449,10 +464,12 @@ const handler = createMcpHandler(
       },
       async (uri, variables) => {
         // variables.id can be string | string[] per the Variables type
-        const id = Array.isArray(variables.id) ? variables.id[0] : variables.id;
-        const note = await store.get(id);
+        const raw = Array.isArray(variables.id) ? variables.id[0] : variables.id;
+        // Same rule as get_note: a note ID is a UUID, nothing else reaches KV.
+        const parsed = getNoteInput.shape.id.safeParse(raw);
+        const note = parsed.success ? await store.get(parsed.data) : null;
         if (!note) {
-          throw new Error(`Note ${id} not found`);
+          throw new Error("Note not found. Use list_notes to find valid IDs.");
         }
         return {
           contents: [
@@ -529,6 +546,20 @@ const protectedMcp = requireMcpAuth(
   { resource: MCP_RESOURCE },
 );
 
+// Browser-based MCP clients (the MCP Inspector, for example) call /mcp
+// cross-origin. The MCP handler adds CORS headers to its own answers, but a
+// 401 or 403 from the auth check never reaches it, so those get the same
+// headers here, and WWW-Authenticate is exposed so the client can read where
+// to sign in. Origin "*" is safe here because /mcp ignores cookies: only a
+// bearer token the client holds can authorize a call.
+function withMcpCors(response: Response): Response {
+  if (response.headers.has("Access-Control-Allow-Origin")) return response;
+  const headers = new Headers(response.headers);
+  headers.set("Access-Control-Allow-Origin", "*");
+  headers.set("Access-Control-Expose-Headers", "WWW-Authenticate, mcp-session-id");
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
 export default {
   async fetch(request: Request): Promise<Response> {
     const { pathname } = new URL(request.url);
@@ -537,7 +568,12 @@ export default {
     }
     const authPage = renderAuthPage(request);
     if (authPage) return authPage;
-    if (pathname === "/mcp") return protectedMcp(request);
+    if (pathname === "/mcp") {
+      // A CORS preflight carries no token by design, so it goes straight to
+      // the MCP handler, which answers it without running any tool.
+      if (request.method === "OPTIONS") return handler.fetch(request);
+      return withMcpCors(await protectedMcp(request));
+    }
     return new Response("Not Found", { status: 404 });
   },
 };

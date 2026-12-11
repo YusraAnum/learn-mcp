@@ -12,9 +12,17 @@ export interface SignedIn {
   token: string;
   cookie: string;
   userId: string;
+  /** The consent page URL the server sent the browser to (signed query). */
+  consentUrl: string;
 }
 
 let counter = 0;
+/** A distinct client IP per simulated user, as Cloudflare sets in production. */
+export function uniqueIp(): string {
+  counter += 1;
+  return `203.0.113.${counter % 250}`;
+}
+
 /** A unique email per call, so tests never collide on a user. */
 export function uniqueEmail(label: string): string {
   counter += 1;
@@ -37,11 +45,13 @@ function base64url(bytes: ArrayBuffer | Uint8Array): string {
 
 /** Creates a new user and returns an access token for /mcp. */
 export async function signUpAndConnect(email = uniqueEmail("user")): Promise<SignedIn> {
+  // One IP for this user's whole sign-in, so the rate limits count per user.
+  const ip = { "cf-connecting-ip": uniqueIp() };
   // 1. Register an OAuth client (the DCR fallback; CIMD needs a public URL).
   const client = await json(
     await SELF.fetch(`${BASE}/api/auth/oauth2/register`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...ip },
       body: JSON.stringify({
         client_name: "Test client",
         redirect_uris: [REDIRECT],
@@ -66,7 +76,7 @@ export async function signUpAndConnect(email = uniqueEmail("user")): Promise<Sig
   });
   const authorize = await json(
     await SELF.fetch(`${BASE}/api/auth/oauth2/authorize?${query}`, {
-      headers: { Accept: "application/json" },
+      headers: { Accept: "application/json", ...ip },
       redirect: "manual",
     }),
   );
@@ -75,7 +85,7 @@ export async function signUpAndConnect(email = uniqueEmail("user")): Promise<Sig
   // 3. Sign up on the sign-in page, sending the signed query back.
   const signUp = await SELF.fetch(`${BASE}/api/auth/sign-up/email`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json", Origin: BASE },
+    headers: { "Content-Type": "application/json", Accept: "application/json", Origin: BASE, ...ip },
     body: JSON.stringify({ name: "Test User", email, password: "test-password-123", oauth_query: signedQuery }),
   });
   const cookie = (signUp.headers.getSetCookie?.() ?? [])
@@ -84,12 +94,13 @@ export async function signUpAndConnect(email = uniqueEmail("user")): Promise<Sig
   let next = (await json(signUp)).url as string;
 
   // 4. Consent on the consent page.
+  const consentUrl = next;
   if (new URL(next, BASE).pathname === "/consent") {
     next = (
       await json(
         await SELF.fetch(`${BASE}/api/auth/oauth2/consent`, {
           method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json", Origin: BASE, Cookie: cookie },
+          headers: { "Content-Type": "application/json", Accept: "application/json", Origin: BASE, Cookie: cookie, ...ip },
           body: JSON.stringify({ accept: true, oauth_query: new URL(next, BASE).search.slice(1) }),
         }),
       )
@@ -102,7 +113,7 @@ export async function signUpAndConnect(email = uniqueEmail("user")): Promise<Sig
   const tokens = await json(
     await SELF.fetch(`${BASE}/api/auth/oauth2/token`, {
       method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      headers: { "Content-Type": "application/x-www-form-urlencoded", ...ip },
       body: new URLSearchParams({
         grant_type: "authorization_code",
         code,
@@ -114,7 +125,7 @@ export async function signUpAndConnect(email = uniqueEmail("user")): Promise<Sig
     }),
   );
   const claims = JSON.parse(atob(tokens.access_token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
-  return { token: tokens.access_token, cookie, userId: claims.sub };
+  return { token: tokens.access_token, cookie, userId: claims.sub, consentUrl };
 }
 
 /** One raw JSON-RPC POST to /mcp. */

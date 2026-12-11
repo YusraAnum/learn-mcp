@@ -116,21 +116,35 @@ function consentPage(): Response {
   return page(
     "Allow access",
     `<h1>Allow access?</h1>
-     <p>The app at <code id="client"></code> wants to use your Stockroom notes for you.</p>
+     <p><strong id="client"></strong> wants to use your Stockroom notes for you.</p>
+     <p id="name-line" hidden>It calls itself <q id="name"></q>. The app chose that name itself; we haven't checked it.</p>
+     <p>After you answer, you go back to <code id="redirect"></code>. Only allow access if you recognise that address.</p>
      <p>Requested access: <code id="scope"></code></p>
      <div class="row">
        <button id="deny">Deny</button>
        <button id="allow">Allow</button>
      </div>`,
     `
-    // Show the client_id's host, not a name the client chose for itself: the
-    // host is what the client proved it controls.
+    // Show what was checked, not what the app claims. These values come from
+    // the query the server signed, so the page can trust them:
+    // - a CIMD app's client_id is an HTTPS URL on a host it proved it controls;
+    // - a self-registered (DCR) app has a random client_id, so show the
+    //   redirect address the code will go to, which the server checked against
+    //   the app's registration.
     const params = new URLSearchParams(location.search);
     const clientId = params.get("client_id") || "";
-    let shown = clientId;
-    try { shown = new URL(clientId).host; } catch {}
-    document.getElementById("client").textContent = shown;
+    let clientLabel = "An app that registered itself";
+    try { clientLabel = "The app at " + new URL(clientId).host; } catch {}
+    document.getElementById("client").textContent = clientLabel;
+    let redirect = params.get("redirect_uri") || "(unknown)";
+    try { const u = new URL(redirect); redirect = u.protocol + "//" + u.host; } catch {}
+    document.getElementById("redirect").textContent = redirect;
     document.getElementById("scope").textContent = params.get("scope") || "";
+    // The app's self-chosen name, clearly labelled as unverified.
+    fetch("/api/auth/oauth2/public-client?client_id=" + encodeURIComponent(clientId), { credentials: "same-origin" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((c) => { if (c && c.client_name) { document.getElementById("name").textContent = c.client_name; document.getElementById("name-line").hidden = false; } })
+      .catch(() => {});
     document.getElementById("allow").addEventListener("click", () => post("/oauth2/consent", { accept: true }));
     document.getElementById("deny").addEventListener("click", () => post("/oauth2/consent", { accept: false }));`,
   );
