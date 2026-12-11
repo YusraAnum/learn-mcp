@@ -1,3 +1,6 @@
 # Step 04: Adding Authorization with Better Auth and D1 — Local environment variables
-# Copy this file to .dev.vars and fill in any needed values.
-# No secrets needed yet: BETTER_AUTH_SECRET is added later in this step.
+# Copy this file to .dev.vars and fill in the values. Never commit .dev.vars.
+
+# At least 32 random characters. Generate one with:
+#   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+BETTER_AUTH_SECRET=replace-with-a-long-random-value

@@ -20,6 +20,12 @@ export default defineConfig({
 				id: "2e85d91b-b4a7-4cb7-a951-199f2a05e423",
 				name: "learn-mcp-step-04-auth",
 			}),
+			// The public origin Better Auth issues tokens for. Localhost for
+			// cf dev; changed to the workers.dev URL before deploying (prompt 7).
+			BETTER_AUTH_URL: bindings.text("http://localhost:8787"),
+			// Signs sessions and the OAuth query. .dev.vars locally; set with
+			// cf workers secrets update BETTER_AUTH_SECRET when deployed.
+			BETTER_AUTH_SECRET: bindings.secret(),
 		},
 	},
 });

@@ -1,7 +1,11 @@
+// First import, on purpose: sets Zod up before the MCP SDK loads (see the file).
+import "./zod-first";
 import { env as workerEnv } from "cloudflare:workers";
 import { createMcpHandler } from "agents/mcp/server";
 import { McpServer, ResourceTemplate, ServerContext } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { auth } from "./auth/auth";
+import { renderAuthPage } from "./auth/pages";
 import {
   listNotesInput,
   listNotesOutput,
@@ -467,9 +471,18 @@ const handler = createMcpHandler(
   }
 );
 
-// The fetch handler — this is the only entry point Cloudflare calls
-// Export as an object with fetch method (modules format) for Cloudflare Workers and Vitest
-// The handler is callable as (request, env, ctx) per StatelessMcpHandler, so use it directly as fetch
+// The fetch handler — this is the only entry point Cloudflare calls.
+// Routes: Better Auth's API and the OAuth discovery documents go to
+// auth.handler, the sign-in pages to pages.ts, and everything else to the MCP
+// handler. /mcp is not protected yet: that is prompt 5.
 export default {
-  fetch: handler,
+  async fetch(request: Request, env: unknown, ctx: ExecutionContext): Promise<Response> {
+    const { pathname } = new URL(request.url);
+    if (pathname.startsWith("/api/auth/") || pathname.startsWith("/.well-known/")) {
+      return auth.handler(request);
+    }
+    const authPage = renderAuthPage(request);
+    if (authPage) return authPage;
+    return handler(request, env, ctx);
+  },
 };
