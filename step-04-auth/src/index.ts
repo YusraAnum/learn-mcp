@@ -4,7 +4,9 @@ import { env as workerEnv } from "cloudflare:workers";
 import { createMcpHandler } from "agents/mcp/server";
 import { McpServer, ResourceTemplate, ServerContext } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { auth } from "./auth/auth";
+import { requireMcpAuth } from "@better-auth/mcp";
+import { auth, MCP_RESOURCE } from "./auth/auth";
+import { identityFrom, resolveIdentity, toAuthInfo } from "./auth/identity";
 import { renderAuthPage } from "./auth/pages";
 import {
   listNotesInput,
@@ -125,12 +127,54 @@ const handler = createMcpHandler(
   // factory: builds a new McpServer per request with tools, resources, and prompts registered.
   // The factory's argument is NOT the Worker env (it is { era, authInfo, requestInfo }),
   // so the real bindings come from cloudflare:workers. Every helper above uses this env.
-  async () => {
+  // authInfo carries the caller's verified identity (set in the fetch handler below);
+  // every tool handler registered here closes over it.
+  async ({ authInfo }) => {
     const env = workerEnv;
+    const identity = identityFrom(authInfo);
     const server = new McpServer({
       name: "learn-mcp-step-04",
       version: "1.0.0",
     });
+
+    // ----------------------------------------------------------
+    // whoami — who the server thinks is calling
+    // Use when: the user asks which account or company they are connected as.
+    // Reads only the verified identity; takes no input, so it can't be pointed
+    // at another user or company.
+    // ----------------------------------------------------------
+    server.registerTool(
+      "whoami",
+      {
+        title: "Who Am I",
+        description:
+          "Show the signed-in user's ID, the company they connected with, and their current role in it (member or admin). Takes no input.",
+        inputSchema: z.object({}),
+        outputSchema: z.object({
+          userId: z.string(),
+          orgId: z.string(),
+          role: z.enum(["member", "admin"]),
+        }),
+        annotations: {
+          readOnlyHint: true,
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: false,
+        },
+      },
+      async () => {
+        const result = { userId: identity.userId, orgId: identity.orgId, role: identity.role };
+        return {
+          content: [
+            {
+              type: "text",
+              text: `You are user ${result.userId}, a ${result.role} of company ${result.orgId}.`,
+            },
+          ],
+          structuredContent: result,
+        };
+      }
+    );
 
     // ----------------------------------------------------------
     // list_notes — list notes with pagination and sorting
@@ -474,15 +518,33 @@ const handler = createMcpHandler(
 // The fetch handler — this is the only entry point Cloudflare calls.
 // Routes: Better Auth's API and the OAuth discovery documents go to
 // auth.handler, the sign-in pages to pages.ts, and everything else to the MCP
-// handler. /mcp is not protected yet: that is prompt 5.
+// handler, which only ever runs behind requireMcpAuth.
+//
+// requireMcpAuth checks the bearer token's signature (against our own JWKS),
+// issuer, audience (it must be for MCP_RESOURCE, this server's /mcp) and expiry.
+// With no token or a bad one it answers 401 with
+//   WWW-Authenticate: Bearer resource_metadata=".../.well-known/oauth-protected-resource"
+// which is how Claude and ChatGPT discover where to sign the user in.
+const protectedMcp = requireMcpAuth(
+  auth,
+  async (request, claims) => {
+    const result = await resolveIdentity(claims);
+    if (!result.ok) return result.response; // 403: valid token, but no longer a member
+    const token = (request.headers.get("authorization") ?? "").replace(/^\S+\s+/, "");
+    return handler.fetch(request, { authInfo: toAuthInfo(token, claims, result.identity) });
+  },
+  { resource: MCP_RESOURCE },
+);
+
 export default {
-  async fetch(request: Request, env: unknown, ctx: ExecutionContext): Promise<Response> {
+  async fetch(request: Request): Promise<Response> {
     const { pathname } = new URL(request.url);
     if (pathname.startsWith("/api/auth/") || pathname.startsWith("/.well-known/")) {
       return auth.handler(request);
     }
     const authPage = renderAuthPage(request);
     if (authPage) return authPage;
-    return handler(request, env, ctx);
+    if (pathname === "/mcp") return protectedMcp(request);
+    return new Response("Not Found", { status: 404 });
   },
 };

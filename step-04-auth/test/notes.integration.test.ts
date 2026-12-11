@@ -1,27 +1,14 @@
 // Integration test: calls the real Worker (src/index.ts) through its /mcp endpoint,
-// running inside the Workers runtime with the NOTES KV binding from cloudflare.config.ts.
-import { SELF } from "cloudflare:test";
-import { describe, it, expect } from "vitest";
+// running inside the Workers runtime with the bindings from cloudflare.config.ts.
+import { describe, it, expect, beforeAll } from "vitest";
+import { rpc as rpcAs, signUpAndConnect } from "./helpers/mcp-client";
 
-const MCP_URL = "http://example.com/mcp";
-
-// Stateless Streamable HTTP: each request is one JSON-RPC call. The response
-// is either JSON or one SSE "data:" line, so accept both and parse either.
-async function rpc(method: string, params: Record<string, unknown> = {}) {
-  const res = await SELF.fetch(MCP_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json, text/event-stream",
-    },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-  });
-  const text = await res.text();
-  const dataLine = text.split("\n").find((line) => line.startsWith("data: "));
-  const json = JSON.parse(dataLine ? dataLine.slice("data: ".length) : text);
-  if (json.error) throw new Error(`${method} failed: ${json.error.message}`);
-  return json.result;
-}
+// /mcp needs a token from step 4 on, so every call is made as a signed-in user.
+let token = "";
+beforeAll(async () => {
+  token = (await signUpAndConnect()).token;
+});
+const rpc = (method: string, params: Record<string, unknown> = {}) => rpcAs(token, method, params);
 
 async function createNote(title: string, body: string) {
   const result = await rpc("tools/call", {
