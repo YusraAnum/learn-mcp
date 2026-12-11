@@ -124,7 +124,7 @@ const handler = createMcpHandler(
   async () => {
     const env = workerEnv;
     const server = new McpServer({
-      name: "learn-mcp-step-03",
+      name: "learn-mcp-step-04",
       version: "1.0.0",
     });
 

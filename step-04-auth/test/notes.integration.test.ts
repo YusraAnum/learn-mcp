@@ -1,5 +1,5 @@
 // Integration test: calls the real Worker (src/index.ts) through its /mcp endpoint,
-// running inside the Workers runtime with the NOTES KV binding from wrangler.toml.
+// running inside the Workers runtime with the NOTES KV binding from cloudflare.config.ts.
 import { SELF } from "cloudflare:test";
 import { describe, it, expect } from "vitest";
 
@@ -31,7 +31,7 @@ async function createNote(title: string, body: string) {
   return result.structuredContent.note as { id: string; title: string; body: string };
 }
 
-describe("step 03 MCP integration: list, read, prompt", () => {
+describe("step 04 MCP integration: list, read, prompt", () => {
   it("lists each note as its own note://{id} resource, titled with the note", async () => {
     const a = await createNote("[Sales] Karachi Foods", "Ordered 40 cartons of rice.");
     const b = await createNote("Weekly review", "Two open invoices.");
