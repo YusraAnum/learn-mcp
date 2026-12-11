@@ -5,7 +5,12 @@ import { bindings, defineConfig } from "cf/config";
  * @see https://developers.cloudflare.com/workers/configuration/secrets/
  */
 
-export default defineConfig({
+// A function, so the config can depend on the mode. This step builds through
+// Wrangler, where the mode is undefined unless passed, so production is
+// opt-in: npm run deploy runs cf deploy --mode production. Anything else
+// (cf dev, a deploy without the flag) gets localhost, which no real client
+// can use, so a mistake fails closed instead of issuing tokens for the wrong URL.
+export default defineConfig(({ mode }) => ({
 	worker: {
 		name: "learn-mcp-step-04",
 		compatibilityDate: "2026-12-11",
@@ -20,12 +25,18 @@ export default defineConfig({
 				id: "2e85d91b-b4a7-4cb7-a951-199f2a05e423",
 				name: "learn-mcp-step-04-auth",
 			}),
-			// The public origin Better Auth issues tokens for. Localhost for
-			// cf dev; changed to the workers.dev URL before deploying (prompt 7).
-			BETTER_AUTH_URL: bindings.text("http://localhost:8787"),
+			// The public origin Better Auth issues tokens for. Tokens are bound
+			// to this origin's /mcp, so it must be the URL clients connect to:
+			// the workers.dev URL in production mode, localhost otherwise. (The
+			// tests set their own value in vitest.config.ts.)
+			BETTER_AUTH_URL: bindings.text(
+				mode === "production"
+					? "https://learn-mcp-step-04.yusra-mcp-2026.workers.dev"
+					: "http://localhost:8787",
+			),
 			// Signs sessions and the OAuth query. .dev.vars locally; set with
 			// cf workers secrets update BETTER_AUTH_SECRET when deployed.
 			BETTER_AUTH_SECRET: bindings.secret(),
 		},
 	},
-});
+}));

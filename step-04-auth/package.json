@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "cf dev",
-    "deploy": "cf deploy",
+    "deploy": "cf deploy --mode production",
     "test": "vitest run",
     "typecheck": "cf workers types && tsc"
   },

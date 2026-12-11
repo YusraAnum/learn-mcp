@@ -14,6 +14,8 @@ export default defineConfig({
       config: true,
       miniflare: {
         bindings: {
+          // Tests sign in against localhost, like cf dev, not the deployed URL.
+          BETTER_AUTH_URL: "http://localhost:8787",
           // A fixed test-only secret, so tests don't need a .dev.vars file.
           BETTER_AUTH_SECRET: "test-only-secret-not-used-anywhere-else-0123456789",
           TEST_MIGRATIONS: migrations,
