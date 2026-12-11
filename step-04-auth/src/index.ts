@@ -7,6 +7,7 @@ import { z } from "zod";
 import { requireMcpAuth } from "@better-auth/mcp";
 import { auth, MCP_RESOURCE } from "./auth/auth";
 import { identityFrom, resolveIdentity, toAuthInfo } from "./auth/identity";
+import { listCompanyMembers } from "./auth/members";
 import { renderAuthPage } from "./auth/pages";
 import {
   listNotesInput,
@@ -18,13 +19,8 @@ import {
   deleteNoteInput,
   deleteNoteOutput,
   StoredNote,
-  NotesIndex,
 } from "./tools/notes";
-
-// Helper: get the KV namespace from the environment
-function getNotesKV(env: any) {
-  return env.NOTES;
-}
+import { NotesStore } from "./notes-store";
 
 // Helper: generate a UUID v4
 function generateId(): string {
@@ -34,68 +30,6 @@ function generateId(): string {
 // Helper: get current ISO timestamp
 function nowISO(): string {
   return new Date().toISOString();
-}
-
-// Helper: read the index from KV
-async function readIndex(env: any): Promise<NotesIndex> {
-  const kv = getNotesKV(env);
-  const data = await kv.get("__index__", { type: "json" });
-  if (!data) {
-    return { notes: [], updatedAt: nowISO() };
-  }
-  return data as NotesIndex;
-}
-
-// Helper: write the index to KV
-async function writeIndex(env: any, index: NotesIndex): Promise<void> {
-  const kv = getNotesKV(env);
-  index.updatedAt = nowISO();
-  await kv.put("__index__", JSON.stringify(index));
-}
-
-// Helper: read a single note from KV
-async function readNote(env: any, id: string): Promise<StoredNote | null> {
-  const kv = getNotesKV(env);
-  const data = await kv.get(`note:${id}`, { type: "json" });
-  return data as StoredNote | null;
-}
-
-// Helper: write a note to KV and update index
-async function writeNote(env: any, note: StoredNote): Promise<void> {
-  const kv = getNotesKV(env);
-  await kv.put(`note:${note.id}`, JSON.stringify(note));
-
-  // Update index
-  const index = await readIndex(env);
-  const existingIdx = index.notes.findIndex((n) => n.id === note.id);
-  const summary = {
-    id: note.id,
-    title: note.title,
-    createdAt: note.createdAt,
-    updatedAt: note.updatedAt,
-  };
-  if (existingIdx >= 0) {
-    index.notes[existingIdx] = summary;
-  } else {
-    index.notes.unshift(summary); // newest first
-  }
-  await writeIndex(env, index);
-}
-
-// Helper: delete a note from KV and update index
-async function deleteNote(env: any, id: string): Promise<boolean> {
-  const kv = getNotesKV(env);
-  const note = await readNote(env, id);
-  if (!note) {
-    return false;
-  }
-  await kv.delete(`note:${id}`);
-
-  // Update index
-  const index = await readIndex(env);
-  index.notes = index.notes.filter((n) => n.id !== id);
-  await writeIndex(env, index);
-  return true;
 }
 
 // ----------------------------------------------------------
@@ -132,6 +66,8 @@ const handler = createMcpHandler(
   async ({ authInfo }) => {
     const env = workerEnv;
     const identity = identityFrom(authInfo);
+    // The caller's own notes only: every key is under org:<orgId>:user:<userId>:note:.
+    const store = new NotesStore(env.NOTES, identity);
     const server = new McpServer({
       name: "learn-mcp-step-04",
       version: "1.0.0",
@@ -177,6 +113,64 @@ const handler = createMcpHandler(
     );
 
     // ----------------------------------------------------------
+    // list_company_members — admin only
+    // Use when: an admin asks who is in their company and with which role.
+    // The company is always the caller's own, from the verified token; the
+    // role is the one read from the member table for this request.
+    // ----------------------------------------------------------
+    server.registerTool(
+      "list_company_members",
+      {
+        title: "List Company Members",
+        description:
+          "Admins only. List the people in your company with their name, email, role (member or admin) and when they joined. Takes no input; members get a 403 error.",
+        inputSchema: z.object({}),
+        outputSchema: z.object({
+          members: z.array(
+            z.object({
+              userId: z.string(),
+              name: z.string(),
+              email: z.string(),
+              role: z.string(),
+              joinedAt: z.string(),
+            })
+          ),
+        }),
+        annotations: {
+          readOnlyHint: true,
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: false,
+        },
+      },
+      async () => {
+        if (identity.role !== "admin") {
+          // A tool error, not a thrown exception: the model sees why and can tell the user.
+          return {
+            isError: true,
+            content: [
+              {
+                type: "text",
+                text: "403 Forbidden: list_company_members needs the admin role, and you are a member of this company. Ask one of your company's admins.",
+              },
+            ],
+          };
+        }
+        const members = await listCompanyMembers(identity);
+        const result = { members };
+        return {
+          content: [
+            {
+              type: "text",
+              text: members.map((m) => `${m.name} <${m.email}>: ${m.role}`).join("\n") || "No members.",
+            },
+          ],
+          structuredContent: result,
+        };
+      }
+    );
+
+    // ----------------------------------------------------------
     // list_notes — list notes with pagination and sorting
     // Use when: the user wants to browse or search their notes.
     // Does NOT return full note bodies — use get_note for that.
@@ -203,8 +197,7 @@ const handler = createMcpHandler(
       },
       async (input) => {
         try {
-          const index = await readIndex(env);
-          let notes = [...index.notes];
+          const notes = await store.listSummaries();
 
           // Sort
           const sortBy = input.sortBy || "updatedAt";
@@ -270,7 +263,7 @@ const handler = createMcpHandler(
       },
       async (input) => {
         try {
-          const note = await readNote(env, input.id);
+          const note = await store.get(input.id);
           if (!note) {
             return {
               isError: true,
@@ -336,7 +329,7 @@ const handler = createMcpHandler(
             createdAt: timestamp,
             updatedAt: timestamp,
           };
-          await writeNote(env, note);
+          await store.put(note);
 
           // Notify clients that the resource list has changed
           server.sendResourceListChanged();
@@ -384,7 +377,7 @@ const handler = createMcpHandler(
       },
       async (input) => {
         try {
-          const deleted = await deleteNote(env, input.id);
+          const deleted = await store.delete(input.id);
           if (!deleted) {
             return {
               isError: true,
@@ -430,11 +423,11 @@ const handler = createMcpHandler(
       {
         // The SDK merges the template's metadata ("Notes") into each entry, so
         // every note sets its own title here. The SDK passes no cursor to this
-        // callback, so all notes come back in one list from the KV index.
+        // callback, so all of the caller's notes come back in one list.
         list: async () => {
-          const index = await readIndex(env);
+          const notes = await store.listSummaries();
           return {
-            resources: index.notes.map((note) => ({
+            resources: notes.map((note) => ({
               uri: `note://${note.id}`,
               name: note.title,
               title: note.title,
@@ -457,7 +450,7 @@ const handler = createMcpHandler(
       async (uri, variables) => {
         // variables.id can be string | string[] per the Variables type
         const id = Array.isArray(variables.id) ? variables.id[0] : variables.id;
-        const note = await readNote(env, id);
+        const note = await store.get(id);
         if (!note) {
           throw new Error(`Note ${id} not found`);
         }

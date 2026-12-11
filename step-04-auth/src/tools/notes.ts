@@ -105,14 +105,3 @@ export interface StoredNote {
   createdAt: string; // ISO 8601
   updatedAt: string; // ISO 8601
 }
-
-// Index entry for listing (stored separately for fast pagination)
-export interface NotesIndex {
-  notes: Array<{
-    id: string;
-    title: string;
-    createdAt: string;
-    updatedAt: string;
-  }>;
-  updatedAt: string; // when index was last rebuilt
-}
