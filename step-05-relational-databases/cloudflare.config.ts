@@ -39,6 +39,11 @@ export default defineConfig(({ mode }) => ({
 			// Signs sessions and the OAuth query. .dev.vars locally; set with
 			// cf workers secrets update BETTER_AUTH_SECRET when deployed.
 			BETTER_AUTH_SECRET: bindings.secret(),
+			// Neon, the business database (auth stays in D1). The *pooled*
+			// connection string of a Neon branch: the dev branch in .dev.vars,
+			// the step-05 branch when deployed (cf workers secrets update DATABASE_URL).
+			// Step 6 replaces this secret with a Hyperdrive binding.
+			DATABASE_URL: bindings.secret(),
 		},
 	},
 }));

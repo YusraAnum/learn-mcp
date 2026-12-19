@@ -4,3 +4,9 @@
 # At least 32 random characters. Generate one with:
 #   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 BETTER_AUTH_SECRET=replace-with-a-long-random-value
+
+# The POOLED connection string of your Neon dev branch (its host contains
+# "-pooler"). In the Neon console: Connect, choose the dev branch, keep
+# "Connection pooling" on. The deployed Worker uses the step-05 branch instead,
+# set with: npx cf workers secrets update DATABASE_URL --worker learn-mcp-step-05
+DATABASE_URL=postgresql://neondb_owner:password@ep-example-123456-pooler.us-east-2.aws.neon.tech/neondb?sslmode=require
