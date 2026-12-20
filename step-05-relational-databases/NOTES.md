@@ -1,12 +1,11 @@
 # Step 05 notes: Relational Databases
 
-Live server: https://learn-mcp-step-05.<your-subdomain>.workers.dev/mcp   (fill in after you deploy)
-Route: Semester edition / On my own / FDE Hackathon   (keep one)
-Hours: in class ___ · at home ___ · total ___
-
+Live server: https://learn-mcp-step-05.yusra-mcp-2026.workers.dev/mcp
+Route:  On my own
+ Hours: in class 0. at home 8. total 8
 ## What I built and how to run it
 
-<in your own words: what this step added to the server>
+I added a sales database on Neon Postgres. A flat spreadsheet of 1,124 order lines is normalized to 3NF into five tables (customers, categories, products, orders, order_items), and every row belongs to a company through org_id. Three read-only tools (describe_schema, answer_business_question, compare_designs) let Claude and ChatGPT answer sales questions from it. The old notes tools were removed.
 
 ```powershell
 npm run db:migrate:status   # which migrations ran on the branch in .env
@@ -17,7 +16,11 @@ npm test                    # needs Docker Desktop running
 
 ## My decisions
 
-<the choices you made, including anything Claude proposed that you changed, refused or fixed, and why>
+- I kept unit_price on order_items on purpose, so old orders keep the price paid when the catalog price changes.
+- Every primary key and foreign key includes org_id, so a row can never point at another company's row.
+- The tools run fixed SQL with parameters, never SQL written by the model.
+- I used pg with a small migration runner of my own, so I can read every SQL statement.
+- I set compatibilityDate to 2026-12-17 on purpose, because the Workers runtime does not accept a newer date yet.
 
 ## The flat sales sheet and its anomalies
 
@@ -154,7 +157,8 @@ Example from `compare_designs` (`top_products`): 9 products match and 10 rows di
 Practice:
 
 ## Reflection
+What I learned: Each fact should be stored once, in the table it describes, and normal forms (1NF, 2NF, 3NF) show me how to do that. I also learned why pooled and direct Neon connection strings are different.
+What was hard: Setting up the Neon branches, secrets and connection strings in the right files. I got past it by going one step at a time and checking which branch each string came from.
+What I will learn next: Hyperdrive and row-level security, which step 6 adds.
 
-- What I learned:
-- What was hard, and how I got past it:
-- What I will learn next on my own:
+## Practice: 1 C, 2 A, 3 D, 4 B, 5 A, 6 C, 7 B, 8 D, 9 A, 10 C, 11 D, 12 C, 13 B, 14 B, 15 A
