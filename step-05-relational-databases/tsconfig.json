@@ -11,5 +11,5 @@
     "forceConsistentCasingInFileNames": true,
     "types": ["node"]
   },
-  "include": ["src", "scripts/migrate.ts", ".cloudflare/types"]
+  "include": ["src", "scripts/migrate.ts", "scripts/seed-my-company.ts", ".cloudflare/types"]
 }

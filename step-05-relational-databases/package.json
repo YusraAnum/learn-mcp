@@ -9,7 +9,8 @@
     "test": "vitest run",
     "typecheck": "cf workers types && tsc",
     "db:migrate": "node --env-file=.env scripts/migrate.ts",
-    "db:migrate:status": "node --env-file=.env scripts/migrate.ts --status"
+    "db:migrate:status": "node --env-file=.env scripts/migrate.ts --status",
+    "db:seed": "node --env-file=.env scripts/seed-my-company.ts"
   },
   "dependencies": {
     "@better-auth/cimd": "1.7.30",
