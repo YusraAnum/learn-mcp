@@ -29,7 +29,7 @@ export default defineConfig({
         // Tests of the Worker, run inside the Workers runtime.
         plugins: [
           // config: true reads cloudflare.config.ts, so tests run with the same
-          // bindings (NOTES, AUTH_DB, BETTER_AUTH_URL) as the deployed Worker.
+          // bindings (AUTH_DB, BETTER_AUTH_URL) as the deployed Worker.
           cloudflareTest({
             main: "src/index.ts",
             config: true,

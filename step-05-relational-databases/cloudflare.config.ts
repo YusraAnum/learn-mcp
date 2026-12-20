@@ -16,11 +16,6 @@ export default defineConfig(({ mode }) => ({
 		compatibilityDate: "2026-12-17",
 		entrypoint: "src/index.ts",
 		env: {
-			// Step 5's own notes namespace, never step 4's. Temporary: the notes
-			// tools and this binding are replaced by Neon sales data in this step.
-			NOTES: bindings.kv({
-				id: "ca759cfe4d9b4275bab3d47167c2dd31",
-			}),
 			// Better Auth's database: users, sessions, OAuth clients and
 			// company memberships. Auth data only; business data goes to Neon from step 5.
 			AUTH_DB: bindings.d1({

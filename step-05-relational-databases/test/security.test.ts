@@ -97,12 +97,23 @@ describe("consent page", () => {
   });
 });
 
-describe("note resources", () => {
-  it("refuses a note:// URI whose ID isn't a UUID, without echoing it", async () => {
+describe("what the model can reach", () => {
+  it("offers exactly five tools, all read-only, and no notes tools any more", async () => {
     const { token } = await signUpAndConnect();
-    const err = await rpc(token, "resources/read", { uri: "note://..%2F__index__" }).catch((e: Error) => e);
-    expect(err).toBeInstanceOf(Error);
-    expect((err as Error).message).toMatch(/not found/i);
-    expect((err as Error).message).not.toContain("__index__");
+    const { tools } = await rpc(token, "tools/list");
+    expect(tools.map((t: { name: string }) => t.name).sort()).toEqual([
+      "answer_business_question",
+      "compare_designs",
+      "describe_schema",
+      "list_company_members",
+      "whoami",
+    ]);
+    expect(tools.every((t: { annotations: { readOnlyHint: boolean } }) => t.annotations.readOnlyHint)).toBe(true);
+  });
+
+  it("has no note:// resources or notes prompt left to read", async () => {
+    const { token } = await signUpAndConnect();
+    await expect(rpc(token, "resources/read", { uri: "note://00000000-0000-4000-8000-000000000000" })).rejects.toThrow();
+    await expect(rpc(token, "prompts/get", { name: "summarize_notes", arguments: {} })).rejects.toThrow();
   });
 });

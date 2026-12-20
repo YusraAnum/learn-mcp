@@ -116,7 +116,7 @@ function consentPage(): Response {
   return page(
     "Allow access",
     `<h1>Allow access?</h1>
-     <p><strong id="client"></strong> wants to use your Stockroom notes for you.</p>
+     <p><strong id="client"></strong> wants to read your company's Stockroom sales data for you.</p>
      <p id="name-line" hidden>It calls itself <q id="name"></q>. The app chose that name itself; we haven't checked it.</p>
      <p>After you answer, you go back to <code id="redirect"></code>. Only allow access if you recognise that address.</p>
      <p>Requested access: <code id="scope"></code></p>

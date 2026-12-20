@@ -133,6 +133,22 @@ erDiagram
 
 `scripts/seed-my-company.ts` copies the demo company's rows into my company in one transaction, keeping the same IDs. That is safe because the company is part of every key. Running it again adds nothing. It needs my organization ID from the D1 sign-in database, which exists only after I sign in to the step 5 server once.
 
+## The read-only sales tools
+
+| Tool | Input | What it returns |
+| --- | --- | --- |
+| `describe_schema` | optional `table` (one of the five tables or `flat_sales`) | Purpose, columns, primary key, foreign keys, unique and check constraints, read from Postgres's catalog, plus my company's row counts |
+| `answer_business_question` | `question` (enum), optional `from` / `to` dates, `limit` 1 to 20 | One of ten fixed queries: `monthly_revenue`, `top_products`, `top_customers`, `revenue_by_category`, `revenue_by_city`, `average_order_value`, `price_changes`, `inactive_customers`, `sales_by_weekday`, `slow_movers` |
+| `compare_designs` | `question` (enum of five revenue questions) | The same question on `staging.flat_sales` and my company's normalized tables, the rows that differ and why, and the anomalies the flat design allows |
+
+How they stay safe:
+- **No SQL from the model.** Every query is written in `src/tools/`. The model picks a name from an enum, and dates and limits travel as parameters (`$2`, `$3`, `$4`), never as SQL text.
+- **Scoped to my company.** `$1` is always the company from the verified token. No tool takes a company ID. Every join repeats `org_id`, and every query runs in a `READ ONLY` transaction, so even a bug can't write.
+- **Shared sample sheet.** `compare_designs` reads `staging.flat_sales`, which is the same sample sheet for every company and holds no company's data. Its normalized side is always the caller's own company.
+- **Proof.** `test/sales-tools.test.ts` signs up two users, seeds only Alice's company, and checks that Bob gets empty answers to all ten questions and a zero row count. It also checks that a question outside the enum and a backwards date range are refused.
+
+Example from `compare_designs` (`top_products`): 9 products match and 10 rows differ. Seven products are undercounted by the flat sheet (for example, Arabica beans show 4,906.00 in the flat sheet against 4,998.50 normalized), and three "products" exist only in the flat sheet, because they are cells listing several products.
+
 ## Practice
 
 Practice:
