@@ -1,0 +1,48 @@
+{
+  "name": "learn-mcp-step-06",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "cf dev",
+    "build": "cf build",
+    "deploy": "cf deploy --mode production",
+    "test": "vitest run",
+    "typecheck": "cf workers types && tsc",
+    "db:migrate": "node --env-file=.env scripts/migrate.ts",
+    "db:migrate:status": "node --env-file=.env scripts/migrate.ts --status",
+    "db:migrate:prod": "node --env-file=.env.production scripts/migrate.ts",
+    "db:migrate:status:prod": "node --env-file=.env.production scripts/migrate.ts --status",
+    "db:seed": "node --env-file=.env scripts/seed-my-company.ts",
+    "db:seed:prod": "node --env-file=.env.production scripts/seed-my-company.ts",
+    "db:roles": "node --env-file=.env scripts/role-checks.ts",
+    "db:roles:prod": "node --env-file=.env.production scripts/role-checks.ts",
+    "db:connector-password": "node --env-file=.env scripts/connector-password.ts",
+    "db:connector-password:prod": "node --env-file=.env.production scripts/connector-password.ts",
+    "db:setup-hyperdrive": "node scripts/setup-hyperdrive.ts"
+  },
+  "dependencies": {
+    "@better-auth/cimd": "1.7.30",
+    "@better-auth/mcp": "1.7.30",
+    "@better-auth/oauth-provider": "1.7.30",
+    "@modelcontextprotocol/server": "^2.0.0",
+    "agents": "^0.35.0",
+    "better-auth": "1.7.30",
+    "pg": "8.23.1",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "2.2.0",
+    "@cloudflare/vitest-plugin": "^1.2.2",
+    "@types/node": "^22.0.0",
+    "@types/pg": "8.23.1",
+    "auth": "1.7.30",
+    "cf": "^1.1.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^4.1.0"
+  },
+  "overrides": {
+    "better-call": "1.4.6"
+  }
+}
