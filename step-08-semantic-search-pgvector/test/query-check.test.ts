@@ -1,0 +1,121 @@
+// The query check (book lesson 19.12): does every tool query filter by the
+// company ITSELF, without leaning on row-level security?
+//
+// Each tool's query function runs twice for Alice:
+//   1. as the test superuser, which row-level security doesn't filter, so
+//      only the query's own "org_id = $1" keeps Bob's rows out;
+//   2. through forTenant as the connector, with row-level security on.
+// The answers must be identical. A query that forgets org_id still gives the
+// right answer under row-level security (so the data matrix passes), but as
+// the superuser it picks up Bob's rows, and this test fails. That is the one
+// bug only this check catches (planted bug 3 in NOTES.md).
+//
+// The superuser is test-only (TEST_SUPERUSER_URL): the Worker never has it.
+import { env } from "cloudflare:test";
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { Client, type QueryResultRow } from "pg";
+import { forTenant, type Db } from "../src/db";
+import { describeSchema, describeSchemaInput } from "../src/tools/describe-schema";
+import { answerBusinessQuestion, answerBusinessQuestionInput, QUESTION_NAMES } from "../src/tools/business-questions";
+import { compareDesigns, compareDesignsInput } from "../src/tools/compare-designs";
+import { listOrders, listOrdersInput } from "../src/tools/orders";
+import { getSalesSummary, salesSummaryInput } from "../src/tools/sales-summary";
+import { createOrder, createOrderInput } from "../src/tools/create-order";
+import { findPassages, type EmbeddedQuestion } from "../src/tools/policy-search";
+import { nearestProducts } from "../src/tools/product-search";
+import { testEmbedder } from "../src/search/test-embedder";
+import { ToolInputError } from "../src/tools/errors";
+import { BOB_EMAIL, BOB_PRODUCT, MARKER, setUpTwoCompanies, shared, type TwoCompanies } from "./helpers/companies";
+
+const testEnv = env as unknown as { TEST_SUPERUSER_URL: string };
+
+let c: TwoCompanies;
+let superuser: Client;
+let unfiltered: Db; // queries here see every company's rows
+
+beforeAll(async () => {
+  c = await setUpTwoCompanies();
+  superuser = new Client({ connectionString: testEnv.TEST_SUPERUSER_URL });
+  superuser.on("error", () => {});
+  await superuser.connect();
+  unfiltered = {
+    query: async <Row extends QueryResultRow>(sql: string, params: unknown[] = []) => (await superuser.query<Row>(sql, params)).rows,
+  };
+});
+
+afterAll(async () => {
+  await superuser.end();
+});
+
+/** Runs one query function both ways and requires the same answer. */
+async function sameBothWays<I, O>(fn: (db: Db, orgId: string, input: I) => Promise<O>, input: I): Promise<O> {
+  const withoutRls = await fn(unfiltered, c.aliceOrg, input);
+  const withRls = await forTenant(shared(c.aliceOrg), (db) => fn(db, c.aliceOrg, input));
+  expect(withoutRls).toEqual(withRls);
+  return withRls;
+}
+
+describe("the check is real", () => {
+  it("the superuser really does see Bob's rows, so a missing org_id would show", async () => {
+    const rows = await unfiltered.query<{ n: number }>("SELECT count(*)::int AS n FROM orders WHERE org_id = $1", [c.bobOrg]);
+    expect(rows[0].n).toBe(1);
+  });
+});
+
+describe("every tool query filters by the company itself", () => {
+  it("describe_schema", async () => {
+    await sameBothWays(describeSchema, describeSchemaInput.parse({}));
+  });
+
+  for (const question of QUESTION_NAMES) {
+    it(`answer_business_question: ${question}`, async () => {
+      await sameBothWays(answerBusinessQuestion, answerBusinessQuestionInput.parse({ question, limit: 20 }));
+    });
+  }
+
+  for (const question of ["total_revenue", "monthly_revenue", "top_products", "revenue_by_category", "top_customers"] as const) {
+    it(`compare_designs: ${question}`, async () => {
+      await sameBothWays(compareDesigns, compareDesignsInput.parse({ question }));
+    });
+  }
+
+  it("list_orders: first page, next page and every filter", async () => {
+    const first = await sameBothWays(listOrders, listOrdersInput.parse({ limit: 50 }));
+    await sameBothWays(listOrders, listOrdersInput.parse({ limit: 50, cursor: first.nextCursor! }));
+    await sameBothWays(listOrders, listOrdersInput.parse({ from: "2026-06-01", to: "2026-06-30" }));
+    await sameBothWays(listOrders, listOrdersInput.parse({ customer: "a" }));
+    await sameBothWays(listOrders, listOrdersInput.parse({ product: "a" }));
+  });
+
+  for (const groupBy of ["month", "product", "customer"] as const) {
+    it(`get_sales_summary: ${groupBy}`, async () => {
+      await sameBothWays(getSalesSummary, salesSummaryInput.parse({ groupBy, limit: 24 }));
+    });
+  }
+
+  it("search_sales_policy and find_products, asked for exactly what Bob has", async () => {
+    // Bob's row is the nearest there is, so a query without org_id would return it.
+    const question = async (text: string): Promise<EmbeddedQuestion & { text: string }> => ({ embedding: (await testEmbedder.embed([text]))[0], model: testEmbedder.model, text });
+    expect(JSON.stringify(await sameBothWays(findPassages, await question(`${MARKER} rule`)))).not.toContain(MARKER);
+    expect(JSON.stringify(await sameBothWays(nearestProducts, await question(`${MARKER} thing`)))).not.toContain(MARKER);
+    await sameBothWays(nearestProducts, await question(BOB_PRODUCT)); // by words
+    await sameBothWays(nearestProducts, await question("syrup 750ml"));
+    // Control: without the company filter's help, the superuser can see Bob's rows.
+    expect(JSON.stringify(await findPassages(unfiltered, c.bobOrg, await question(`${MARKER} rule`)))).toContain(MARKER);
+  });
+
+  it("create_order: finds neither Bob's customer nor Bob's product, even without row-level security", async () => {
+    // As the superuser, in a transaction that is always rolled back.
+    for (const input of [
+      { customerEmail: BOB_EMAIL, lines: [{ product: "Espresso Blend 1kg", quantity: 1 }] },
+      { customerEmail: (await listOrders(unfiltered, c.aliceOrg, listOrdersInput.parse({ limit: 1 }))).orders[0].customerEmail, lines: [{ product: BOB_PRODUCT, quantity: 1 }] },
+    ]) {
+      await superuser.query("BEGIN");
+      try {
+        await expect(createOrder(unfiltered, c.aliceOrg, createOrderInput.parse(input))).rejects.toBeInstanceOf(ToolInputError);
+      } finally {
+        await superuser.query("ROLLBACK");
+      }
+    }
+  });
+});
