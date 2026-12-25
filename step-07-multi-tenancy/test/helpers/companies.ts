@@ -1,0 +1,88 @@
+// Two real companies for the isolation tests (data matrix and query check):
+// - Alice's company: the full sample data (452 orders), from the seed script.
+// - Bob's company: one row in every table, every name marked BOB-MARKER, so
+//   any leak of Bob's data into Alice's answers is easy to spot. Bob's IDs are
+//   1, the same as Alice's first customer, product and order, so a join that
+//   matches on the ID but forgets org_id would pick up Bob's row.
+// Both are written by the OWNER, which (like any role) must set the company:
+// row-level security is forced on these tables.
+import { env } from "cloudflare:test";
+import { Client } from "pg";
+import { seedCompany } from "../../scripts/seed-my-company";
+import { rpc, signUpAndConnect, type SignedIn } from "./mcp-client";
+
+const testEnv = env as unknown as { TEST_OWNER_URL: string; TEST_DEDICATED_OWNER_URL: string };
+
+export const MARKER = "BOB-MARKER";
+export const BOB_EMAIL = "bob-marker@bob-company.example";
+export const BOB_PRODUCT = `${MARKER} Product`;
+export const BOB_ORDER = `${MARKER}-0001`;
+
+export interface TwoCompanies {
+  alice: SignedIn;
+  bob: SignedIn;
+  aliceOrg: string;
+  bobOrg: string;
+}
+
+export async function callTool(user: SignedIn, name: string, args: Record<string, unknown> = {}) {
+  return rpc(user.token, "tools/call", { name, arguments: args });
+}
+
+/** What forTenant needs for a company on the shared tables. */
+export const shared = (orgId: string) => ({ orgId, database: "HYPERDRIVE" });
+/** ... and for the one company with its own database. */
+export const dedicated = (orgId: string) => ({ orgId, database: "HYPERDRIVE_ENTERPRISE" });
+
+export async function ownerClient(database: "shared" | "dedicated" = "shared"): Promise<Client> {
+  const client = new Client({ connectionString: database === "shared" ? testEnv.TEST_OWNER_URL : testEnv.TEST_DEDICATED_OWNER_URL });
+  client.on("error", () => {});
+  await client.connect();
+  return client;
+}
+
+/** One row in every table, every name marked, so a leak is easy to spot. */
+export async function insertMarkedCompany(client: Client, orgId: string): Promise<void> {
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT set_config('app.tenant_id', $1, true)", [orgId]);
+    await client.query("INSERT INTO categories (org_id, category_id, name) VALUES ($1, 1, $2)", [orgId, `${MARKER} Category`]);
+    await client.query("INSERT INTO customers (org_id, customer_id, name, email, city) VALUES ($1, 1, $2, $3, $4)", [
+      orgId,
+      `${MARKER} Customer`,
+      BOB_EMAIL,
+      `${MARKER} City`,
+    ]);
+    await client.query("INSERT INTO products (org_id, product_id, category_id, name, list_price) VALUES ($1, 1, 1, $2, 77.77)", [orgId, BOB_PRODUCT]);
+    await client.query("INSERT INTO orders (org_id, order_id, order_number, customer_id, order_date) VALUES ($1, 1, $2, 1, '2026-06-15')", [orgId, BOB_ORDER]);
+    await client.query("INSERT INTO order_items (org_id, order_id, product_id, quantity, unit_price) VALUES ($1, 1, 1, 3, 77.77)", [orgId]);
+    await client.query("INSERT INTO company_settings (org_id, currency, fiscal_year_start_month, sales_threshold) VALUES ($1, 'XXX', 7, 777.77)", [orgId]);
+    await client.query("INSERT INTO tenants (org_id, tier, database_binding) VALUES ($1, 'shared', 'HYPERDRIVE')", [orgId]);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  }
+}
+
+export async function setUpTwoCompanies(): Promise<TwoCompanies> {
+  const alice = await signUpAndConnect();
+  const bob = await signUpAndConnect();
+  const aliceOrg = (await callTool(alice, "whoami")).structuredContent.orgId as string;
+  const bobOrg = (await callTool(bob, "whoami")).structuredContent.orgId as string;
+
+  const client = await ownerClient();
+  try {
+    await seedCompany(client, aliceOrg);
+    await insertMarkedCompany(client, bobOrg);
+    // Every table needs a row for Alice too: the matrix's positive control.
+    await client.query("BEGIN");
+    await client.query("SELECT set_config('app.tenant_id', $1, true)", [aliceOrg]);
+    await client.query("INSERT INTO tenants (org_id, tier, database_binding) VALUES ($1, 'shared', 'HYPERDRIVE')", [aliceOrg]);
+    await client.query("INSERT INTO company_settings (org_id, currency, fiscal_year_start_month, sales_threshold) VALUES ($1, 'USD', 1, 500)", [aliceOrg]);
+    await client.query("COMMIT");
+  } finally {
+    await client.end();
+  }
+  return { alice, bob, aliceOrg, bobOrg };
+}
