@@ -1,0 +1,18 @@
+-- 0009: an index for search by meaning.
+--
+-- HNSW links each embedding to its near neighbours, so a search walks the
+-- links instead of measuring the distance to every row. It is fast on large
+-- tables and approximate: it can miss a near neighbour.
+--
+-- vector_cosine_ops matches the <=> operator the search sorts by. An index for
+-- another distance would never be used.
+--
+-- The index holds every company's embeddings, and row-level security filters
+-- what comes out of it. By default it offers its 40 nearest and stops, so a
+-- small company beside a large one could get too few rules, or none.
+-- src/db.ts turns on hnsw.iterative_scan, which keeps going until the LIMIT is
+-- filled (test/search/vector-index.test.ts).
+--
+-- Only on passages. A catalog has far fewer rows than the policies can grow to,
+-- and every vector index slows writes and takes more room than its table.
+CREATE INDEX policy_passages_embedding_hnsw ON policy_passages USING hnsw (embedding vector_cosine_ops);
