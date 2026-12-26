@@ -1,0 +1,20 @@
+{
+  "baseline": {
+    "@cf/baai/bge-m3": { "found": 10, "abstained": 2 },
+    "test-words-v1": { "found": 10, "abstained": 2 }
+  },
+  "questions": [
+    { "company": "alice-shared", "question": "Someone is buying from us for the first time. How much can I take off the price?", "expect": { "document": "discounts", "line": 3 } },
+    { "company": "alice-shared", "question": "Can I stack two promotions for the same sale?", "expect": { "document": "discounts", "line": 6 } },
+    { "company": "alice-shared", "question": "A cafe opened a bag of coffee and doesn't like it. Do we take it back?", "expect": { "document": "returns", "line": 4 } },
+    { "company": "alice-shared", "question": "The box was crushed when it got here. What does the buyer have to send us, and by when?", "expect": { "document": "returns", "line": 5 } },
+    { "company": "alice-shared", "question": "What is the most a client can owe us?", "expect": { "document": "credit-terms", "line": 5 } },
+    { "company": "alice-shared", "question": "Do we deliver on Sundays?", "expect": "abstain" },
+    { "company": "bob-enterprise", "question": "Someone is buying from us for the first time. How much can I take off the price?", "expect": { "document": "discounts", "line": 3 } },
+    { "company": "bob-enterprise", "question": "Can I give a cheaper price on milk and butter?", "expect": { "document": "discounts", "line": 6 } },
+    { "company": "bob-enterprise", "question": "Will we charge anything when goods are sent back to the warehouse?", "expect": { "document": "returns", "line": 6 } },
+    { "company": "bob-enterprise", "question": "How long does a shop have to settle its bill?", "expect": { "document": "credit-terms", "line": 3 } },
+    { "company": "bob-enterprise", "question": "What happens when a client pays us too late?", "expect": { "document": "credit-terms", "line": 6 } },
+    { "company": "bob-enterprise", "question": "Do we match a competitor's price?", "expect": "abstain" }
+  ]
+}

@@ -1,0 +1,89 @@
+// The shape of the code (book lesson 15.10: architecture is the control).
+// Row-level security only protects a query if the company is set for its
+// transaction, so there must be exactly one way into the database:
+// forTenant() in src/db.ts. These checks read the source and fail if
+//   - any other file in src/ imports pg (it could open its own connection);
+//   - src/db.ts exports any other way to run SQL;
+//   - anything outside src/db.ts sets app.tenant_id (the company is set in one place).
+// Planted bug 2 (a query outside forTenant) fails here before it ever runs.
+import { readdir, readFile } from "node:fs/promises";
+import { join, relative } from "node:path";
+import { describe, expect, it } from "vitest";
+
+const SRC = join(import.meta.dirname, "..", "..", "src");
+
+async function sourceFiles(dir: string): Promise<string[]> {
+  const entries = await readdir(dir, { withFileTypes: true });
+  const nested = await Promise.all(
+    entries.map((e) => (e.isDirectory() ? sourceFiles(join(dir, e.name)) : Promise.resolve(e.name.endsWith(".ts") ? [join(dir, e.name)] : []))),
+  );
+  return nested.flat();
+}
+
+async function sources(): Promise<{ file: string; text: string }[]> {
+  const files = await sourceFiles(SRC);
+  return Promise.all(files.map(async (f) => ({ file: relative(SRC, f).replaceAll("\\", "/"), text: await readFile(f, "utf8") })));
+}
+
+describe("one way into the database", () => {
+  it("only src/db.ts imports pg", async () => {
+    const importers = (await sources()).filter(({ text }) => /from\s+["']pg["']|require\(\s*["']pg["']\s*\)/.test(text)).map((s) => s.file);
+    expect(importers).toEqual(["db.ts"]);
+  });
+
+  it("src/db.ts exports forTenant, the placement lookup and nothing else that runs SQL", async () => {
+    const db = (await sources()).find((s) => s.file === "db.ts")!.text;
+    const exported = [...db.matchAll(/^export\s+(?:async\s+)?(?:function|const|let|class)\s+(\w+)/gm)].map((m) => m[1]).sort();
+    expect(exported).toEqual(["DatabaseUnavailableError", "forTenant", "readPlacement"]);
+  });
+
+  it("only src/db.ts sets the company (app.tenant_id)", async () => {
+    const setters = (await sources()).filter(({ text }) => text.includes("app.tenant_id") && /set_config/.test(text)).map((s) => s.file);
+    expect(setters).toEqual(["db.ts"]);
+  });
+
+  it("only src/tenant/context.ts looks up a placement, so tools never learn the tier or the database", async () => {
+    const all = await sources();
+    expect(all.filter(({ text }) => text.includes("readPlacement")).map((s) => s.file).sort()).toEqual(["db.ts", "tenant/context.ts"]);
+    for (const { file, text } of all.filter((s) => s.file.startsWith("tools/") || s.file === "index.ts")) {
+      expect(text, file).not.toMatch(/\.tier\b|\.database\b|HYPERDRIVE/);
+    }
+  });
+
+  it("only src/tenant/names.ts builds a name that starts with a company", async () => {
+    const builders = (await sources()).filter(({ text }) => /`org:|["']org:/.test(text)).map((s) => s.file);
+    expect(builders).toEqual(["tenant/names.ts"]);
+  });
+
+  it("only src/state/ reaches a user's Durable Object, by its tenant name", async () => {
+    const all = await sources();
+    expect(all.filter(({ text }) => text.includes("USER_STATE")).map((s) => s.file)).toEqual(["state/index.ts"]);
+    expect(all.find((s) => s.file === "state/index.ts")!.text).toContain("getByName(tenantObjectName(tenant))");
+  });
+
+  it("only src/imports/messages.ts puts work on the queue, always in a tenant envelope", async () => {
+    const all = await sources();
+    expect(all.filter(({ text }) => text.includes("ORDER_IMPORTS") || /\.send(Batch)?\(/.test(text)).map((s) => s.file)).toEqual(["imports/messages.ts"]);
+    expect(all.find((s) => s.file === "imports/messages.ts")!.text).toContain("tenant: toEnvelope(tenant)");
+  });
+
+  it("only background work finds a company's data without a person (routeForRecords)", async () => {
+    const users = (await sources()).filter(({ text }) => text.includes("routeForRecords")).map((s) => s.file).sort();
+    expect(users).toEqual(["imports/consumer.ts", "reports/workflow.ts", "tenant/context.ts"]);
+  });
+
+  it("only src/reports/runs.ts reaches a Workflow run, always with a tenant envelope", async () => {
+    const all = await sources();
+    expect(all.filter(({ text }) => text.includes("SALES_REPORTS") || /\.sendEvent\(/.test(text)).map((s) => s.file)).toEqual(["reports/runs.ts"]);
+    const { text } = all.find((s) => s.file === "reports/runs.ts")!;
+    expect(text).toContain("tenant: toEnvelope(tenant)");
+    expect(text).toContain("approver: toEnvelope(approver)");
+  });
+
+  it("no tool or the server takes a company or user as input", async () => {
+    const tools = (await sources()).filter((s) => s.file.startsWith("tools/"));
+    for (const { file, text } of tools) {
+      expect(text, file).not.toMatch(/\b(orgId|org_id|userId|tenant)\s*:\s*z\./);
+    }
+  });
+});
