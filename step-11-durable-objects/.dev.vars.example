@@ -1,0 +1,11 @@
+# Step 11: Durable Objects: local secrets for cf dev.
+# Copy this file to .dev.vars and fill in the values. Never commit .dev.vars.
+
+# At least 32 random characters. Generate one with:
+#   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+# Deployed: npx cf workers secrets update BETTER_AUTH_SECRET --worker learn-mcp-step-11
+BETTER_AUTH_SECRET=replace-with-a-long-random-value
+
+# No database URL here any more: the Worker reaches Neon only through the
+# HYPERDRIVE bindings. Locally, cf dev reads their connection strings from
+# CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_... in .env (see .env.example).
