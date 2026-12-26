@@ -1,0 +1,1 @@
+{ "version": "0.0.1", "configurations": [{ "name": "widgets", "runtimeExecutable": "npm", "runtimeArgs": ["--prefix", "step-09-generative-ui-mcp-apps", "run", "preview:widgets"], "port": 5179 }] }

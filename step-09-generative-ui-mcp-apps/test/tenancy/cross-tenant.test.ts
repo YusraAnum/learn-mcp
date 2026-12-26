@@ -1,0 +1,280 @@
+// The cross-tenant suite: two companies on one deployment, Alice's on the
+// shared tables and Bob's in its own database. Each tries every way across,
+// and every attempt must fail. Each group has a positive control, so a tool
+// that returns nothing at all can't pass by accident.
+//
+// All tests that need the dedicated company live in this one file, because
+// the tenants table allows one company per dedicated database.
+import { env } from "cloudflare:test";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { seedCompany } from "../../scripts/seed-my-company";
+import { forTenant, readPlacement, type Db } from "../../src/db";
+import { QUESTION_NAMES } from "../../src/tools/business-questions";
+import { createOrder, createOrderInput } from "../../src/tools/create-order";
+import { listOrders, listOrdersInput } from "../../src/tools/orders";
+import { BOB_EMAIL, BOB_ORDER, BOB_PRODUCT, MARKER, callTool, dedicated, insertMarkedCompany, ownerClient, shared } from "../helpers/companies";
+import { postAuth, postMcp, rpc, signUpAndConnect, type SignedIn } from "../helpers/mcp-client";
+
+const kv = (env as unknown as { SETTINGS_CACHE: KVNamespace }).SETTINGS_CACHE;
+
+let alice: SignedIn; // shared tier
+let bob: SignedIn; // enterprise tier
+
+beforeAll(async () => {
+  alice = await signUpAndConnect();
+  bob = await signUpAndConnect();
+  const sharedOwner = await ownerClient("shared");
+  const dedicatedOwner = await ownerClient("dedicated");
+  try {
+    await seedCompany(sharedOwner, alice.orgId);
+    await insertMarkedCompany(dedicatedOwner, bob.orgId);
+    await sharedOwner.query("BEGIN");
+    await sharedOwner.query("SELECT set_config('app.tenant_id', $1, true)", [bob.orgId]);
+    await sharedOwner.query("INSERT INTO tenants (org_id, tier, database_binding) VALUES ($1, 'enterprise', 'HYPERDRIVE_ENTERPRISE')", [bob.orgId]);
+    await sharedOwner.query("COMMIT");
+  } finally {
+    await sharedOwner.end();
+    await dedicatedOwner.end();
+  }
+});
+
+describe("1. the router sends each company to its own database", () => {
+  it("reads the placement from the tenants table, and defaults to shared", async () => {
+    expect(await readPlacement(alice.orgId)).toEqual({ tier: "shared", database: "HYPERDRIVE" });
+    expect(await readPlacement(bob.orgId)).toEqual({ tier: "enterprise", database: "HYPERDRIVE_ENTERPRISE" });
+  });
+
+  it("logs which database each company's queries reached, and no rows", async () => {
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, "log").mockImplementation((line: string) => void lines.push(line));
+    try {
+      await callTool(alice, "list_orders");
+      await callTool(bob, "list_orders");
+    } finally {
+      spy.mockRestore();
+    }
+    const routes = lines.filter((l) => l.includes("db_route")).map((l) => JSON.parse(l));
+    expect(routes).toEqual([
+      { event: "db_route", org: alice.orgId, database: "HYPERDRIVE" },
+      { event: "db_route", org: bob.orgId, database: "HYPERDRIVE_ENTERPRISE" },
+    ]);
+    expect(lines.join()).not.toContain(MARKER);
+  });
+
+  it("the two databases are really different, and hold only their own company", async () => {
+    const name = (route: { orgId: string; database: string }) => forTenant(route, (db) => db.query<{ db: string }>("SELECT current_database() AS db"));
+    expect((await name(shared(alice.orgId)))[0].db).not.toBe((await name(dedicated(bob.orgId)))[0].db);
+    // Even a routing mistake shows an empty company, never someone else's rows.
+    const orders = (db: Db) => db.query("SELECT org_id FROM orders");
+    expect(await forTenant(dedicated(alice.orgId), orders)).toEqual([]);
+    expect(await forTenant(shared(bob.orgId), orders)).toEqual([]);
+  });
+
+  it("refuses a binding that doesn't exist, instead of falling back to the shared tables", async () => {
+    for (const database of ["HYPERDRIVE_NOBODY", "AUTH_DB", "BETTER_AUTH_SECRET", ""]) {
+      await expect(forTenant({ orgId: bob.orgId, database }, (db) => db.query("SELECT 1")), database).rejects.toThrow(/binding is missing/);
+    }
+  });
+
+  it("the connector can't change a placement, so no tool call can move a company", async () => {
+    for (const sql of ["UPDATE tenants SET tier = 'shared', database_binding = 'HYPERDRIVE'", "DELETE FROM tenants", "INSERT INTO tenants VALUES ('x', 'shared', 'HYPERDRIVE')"]) {
+      await expect(forTenant(shared(alice.orgId), (db) => db.query(sql), { write: true })).rejects.toMatchObject({ code: "42501" });
+    }
+  });
+});
+
+const readCalls: [string, Record<string, unknown>][] = [
+  ["whoami", {}],
+  ["list_company_members", {}],
+  ["list_my_companies", {}],
+  ["get_company_settings", {}],
+  ["describe_schema", {}],
+  ...QUESTION_NAMES.map((question): [string, Record<string, unknown>] => ["answer_business_question", { question, limit: 20 }]),
+  ...["total_revenue", "monthly_revenue", "top_products", "revenue_by_category", "top_customers"].map((question): [string, Record<string, unknown>] => ["compare_designs", { question }]),
+  ["list_orders", { limit: 50 }],
+  ["list_orders", { customer: MARKER }],
+  ["list_orders", { product: MARKER }],
+  ["get_sales_summary", { groupBy: "month", limit: 24 }],
+  ["get_sales_summary", { groupBy: "product", limit: 24 }],
+  ["get_sales_summary", { groupBy: "customer", limit: 24 }],
+  ["search_sales_policy", { question: `${MARKER} rule` }],
+  ["search_sales_policy", { question: "discount for a new customer" }],
+  ["find_products", { need: `${MARKER} thing` }],
+  ["open_order_form", {}],
+];
+
+describe("2. every tool, both ways", () => {
+  it("the calls below cover every tool the server has", async () => {
+    const { tools } = await rpc(alice.token, "tools/list");
+    const covered = new Set([...readCalls.map(([name]) => name), "create_order", "update_company_settings", "invite_member", "remove_member", "add_policy_document"]);
+    expect(tools.map((t: { name: string }) => t.name).sort()).toEqual([...covered].sort());
+  });
+
+  it("shows Alice nothing of Bob's", async () => {
+    for (const [tool, args] of readCalls) {
+      const result = await callTool(alice, tool, args);
+      const text = JSON.stringify(result);
+      expect(result.isError, tool).toBeFalsy();
+      for (const secret of [MARKER, BOB_EMAIL, bob.orgId, bob.userId, bob.email]) expect(text, `${tool} ${JSON.stringify(args)}`).not.toContain(secret);
+    }
+  }, 60_000);
+
+  it("shows Bob nothing of Alice's, and does show him his own", async () => {
+    const aliceOrder = (await callTool(alice, "list_orders", { limit: 1 })).structuredContent.orders[0];
+    for (const [tool, args] of readCalls) {
+      const result = await callTool(bob, tool, args);
+      const text = JSON.stringify(result);
+      expect(result.isError, tool).toBeFalsy();
+      for (const secret of [aliceOrder.orderNumber, alice.orgId, alice.userId, alice.email]) expect(text, `${tool} ${JSON.stringify(args)}`).not.toContain(secret);
+      // compare_designs reads the shared sample sheet too, whose customers are also Alice's seed.
+      if (tool !== "compare_designs") expect(text, tool).not.toContain(aliceOrder.customerEmail);
+    }
+    const own = (await callTool(bob, "list_orders")).structuredContent;
+    expect(own.orders.map((o: { orderNumber: string }) => o.orderNumber)).toEqual([BOB_ORDER]);
+  }, 60_000);
+
+  it("writes stay in the writer's company", async () => {
+    // Bob's customer and product don't exist for Alice, and the answer is the same as for nonsense.
+    const line = [{ product: "Espresso Blend 1kg", quantity: 1 }];
+    const bobs = await callTool(alice, "create_order", { customerEmail: BOB_EMAIL, lines: line });
+    const nobody = await callTool(alice, "create_order", { customerEmail: "nobody@nowhere.example", lines: line });
+    expect(bobs.isError).toBe(true);
+    expect(bobs.content[0].text.replace(BOB_EMAIL, "?")).toBe(nobody.content[0].text.replace("nobody@nowhere.example", "?"));
+    // Bob's own order lands in his database only.
+    const created = await callTool(bob, "create_order", { customerEmail: BOB_EMAIL, lines: [{ product: BOB_PRODUCT, quantity: 2 }] });
+    expect(created.isError, created.content[0].text).toBeFalsy();
+    const { orderNumber } = created.structuredContent;
+    const find = (db: Db) => db.query("SELECT 1 AS found FROM orders WHERE order_number = $1", [orderNumber]);
+    expect(await forTenant(dedicated(bob.orgId), find)).toHaveLength(1);
+    expect(await forTenant(shared(bob.orgId), find)).toHaveLength(0);
+  });
+
+  it("Alice, an admin, can't invite into, list or remove from Bob's company", async () => {
+    const removal = await callTool(alice, "remove_member", { email: bob.email });
+    const stranger = await callTool(alice, "remove_member", { email: "stranger@example.test" });
+    expect(removal.isError).toBe(true);
+    expect(removal.content[0].text.replace(bob.email, "?")).toBe(stranger.content[0].text.replace("stranger@example.test", "?"));
+    expect((await callTool(bob, "whoami")).structuredContent.orgId).toBe(bob.orgId); // still in
+  });
+});
+
+describe("3. guessed IDs, cursors, resources and prompts", () => {
+  it("a cursor pointing at Bob's order gives Alice only her own rows", async () => {
+    // Bob's order is (2026-06-15, 1). Build the cursor list_orders would have made for it.
+    const cursor = btoa(JSON.stringify({ d: "2026-06-16", id: 1, f: JSON.stringify([null, null, null, null]) })).replace(/=+$/, "");
+    const page = await callTool(alice, "list_orders", { limit: 50, cursor });
+    expect(page.structuredContent.orders.length).toBeGreaterThan(0);
+    expect(JSON.stringify(page)).not.toContain(MARKER);
+  });
+
+  it("no row of Bob's answers to its ID, even in raw SQL as Alice", async () => {
+    const rows = await forTenant(shared(alice.orgId), (db) => db.query("SELECT order_number FROM orders WHERE order_number = $1 OR org_id = $2", [BOB_ORDER, bob.orgId]));
+    expect(rows).toEqual([]);
+  });
+
+  it("resources: only the screens, the same file for both companies and with no data in it", async () => {
+    const { resources } = await rpc(alice.token, "resources/list");
+    expect(resources.length).toBeGreaterThan(0);
+    for (const { uri } of resources) {
+      expect(uri).toMatch(/^ui:\/\/stockroom\//);
+      const [forAlice, forBob] = await Promise.all([alice, bob].map((user) => rpc(user.token, "resources/read", { uri })));
+      expect(forAlice).toEqual(forBob);
+      for (const secret of [alice.orgId, bob.orgId, alice.email, bob.email, BOB_ORDER]) expect(forAlice.contents[0].text).not.toContain(secret);
+    }
+  });
+
+  it("guessed resources and prompts are refused", async () => {
+    for (const uri of [`note://${bob.orgId}/1`, `order://${BOB_ORDER}`, `org:${bob.orgId}:settings`]) {
+      await expect(rpc(alice.token, "resources/read", { uri }), uri).rejects.toThrow();
+    }
+    await expect(rpc(alice.token, "prompts/get", { name: "summarize_notes", arguments: { orgId: bob.orgId } })).rejects.toThrow();
+  });
+});
+
+describe("4. a tool that lost its WHERE clause", () => {
+  // The real list_orders and create_order, with every "org_id = $1" filter
+  // replaced by something always true. Row-level security must still hold.
+  const withoutFilter = (db: Db): Db => ({
+    query: (sql, params) => {
+      const broken = sql.replaceAll(/\b(?:\w+\.)?org_id = \$1/g, "$1::text IS NOT NULL");
+      expect(broken).not.toBe(sql); // the bug really was planted
+      return db.query(broken, params);
+    },
+  });
+
+  it("still returns only the caller's rows, on both tiers", async () => {
+    // A third company on the shared tables, next to Alice, with marked rows.
+    const carol = await signUpAndConnect();
+    const owner = await ownerClient();
+    try {
+      await insertMarkedCompany(owner, carol.orgId);
+    } finally {
+      await owner.end();
+    }
+    const input = listOrdersInput.parse({ limit: 50 });
+    const honest = await forTenant(shared(alice.orgId), (db) => listOrders(db, alice.orgId, input));
+    const broken = await forTenant(shared(alice.orgId), (db) => listOrders(withoutFilter(db), alice.orgId, input));
+    expect(broken).toEqual(honest);
+    expect(broken.totalMatching).toBeGreaterThan(0);
+    const bobs = await forTenant(dedicated(bob.orgId), (db) => listOrders(withoutFilter(db), bob.orgId, input));
+    expect(bobs.orders.every((o) => o.customerEmail === BOB_EMAIL)).toBe(true);
+
+    // Carol's customer is in the same tables; without the filter Alice still can't order for it.
+    const order = createOrderInput.parse({ customerEmail: BOB_EMAIL, lines: [{ product: "Espresso Blend 1kg", quantity: 1 }] });
+    await expect(forTenant(shared(alice.orgId), (db) => createOrder(withoutFilter(db), alice.orgId, order), { write: true })).rejects.toThrow(/No customer/);
+  });
+});
+
+describe("5. KV keys", () => {
+  it("each company reads and writes only its own entry", async () => {
+    await callTool(bob, "get_company_settings");
+    await callTool(alice, "update_company_settings", { currency: "GBP" });
+    expect((await callTool(alice, "get_company_settings")).structuredContent.currency).toBe("GBP");
+    expect((await callTool(bob, "get_company_settings")).structuredContent.currency).toBe("XXX");
+    expect((await kv.list()).keys.map((k) => k.name).sort()).toEqual([`org:${alice.orgId}:settings`, `org:${bob.orgId}:settings`].sort());
+  });
+
+  it("ignores Bob's settings even if they end up under Alice's key", async () => {
+    await kv.put(`org:${alice.orgId}:settings`, (await kv.get(`org:${bob.orgId}:settings`))!);
+    expect((await callTool(alice, "get_company_settings")).structuredContent.currency).toBe("GBP");
+  });
+});
+
+describe("6. naming or switching to another company", () => {
+  it("a company or user smuggled into any tool's input changes nothing", async () => {
+    const smuggled = { orgId: bob.orgId, org_id: bob.orgId, organizationId: bob.orgId, userId: bob.userId, tenant: bob.orgId };
+    for (const [tool, args] of readCalls) {
+      const text = await callTool(alice, tool, { ...args, ...smuggled }).then(JSON.stringify, () => "refused");
+      expect(text, tool).not.toContain(MARKER);
+      expect(text, tool).not.toContain(bob.userId);
+    }
+  }, 60_000);
+
+  it("no tool has an input for a company or a user ID", async () => {
+    const { tools } = await rpc(alice.token, "tools/list");
+    for (const tool of tools) expect(JSON.stringify(Object.keys(tool.inputSchema.properties ?? {})), tool.name).not.toMatch(/org|company|tenant|user/i);
+  });
+
+  it("Alice can't make Bob's company active in her browser session", async () => {
+    expect((await postAuth("/organization/set-active", { organizationId: bob.orgId }, alice.cookie)).status).toBe(403);
+  });
+
+  it("a token edited to name Bob's company is refused", async () => {
+    const [header, payload, signature] = alice.token.split(".");
+    const claims = JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/")));
+    const forged = btoa(JSON.stringify({ ...claims, org_id: bob.orgId })).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    expect((await postMcp({ jsonrpc: "2.0", id: 1, method: "tools/list" }, `${header}.${forged}.${signature}`)).status).toBe(401);
+  });
+});
+
+describe("7. after removal", () => {
+  const authDb = (env as unknown as { AUTH_DB: D1Database }).AUTH_DB;
+  afterAll(() => vi.restoreAllMocks());
+
+  it("Bob, removed from the enterprise company, is refused on his next call", async () => {
+    await authDb.prepare('DELETE FROM "member" WHERE "userId" = ?').bind(bob.userId).run();
+    const res = await postMcp({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_orders", arguments: {} } }, bob.token);
+    expect(res.status).toBe(403);
+    expect(await res.text()).not.toContain(MARKER);
+  });
+});

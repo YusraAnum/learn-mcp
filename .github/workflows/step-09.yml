@@ -1,0 +1,36 @@
+# Checks step 08 on every push that touches it. Needs no secrets: the tests and
+# the retrieval eval use the test embedder and a throwaway Postgres.
+name: step-09
+on:
+  push:
+    paths: ["step-09-generative-ui-mcp-apps/**", ".github/workflows/step-09.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: step-09-generative-ui-mcp-apps
+jobs:
+  retrieval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: npm ci
+      # Fails if fewer rules are found, or fewer off-topic questions refused, than the baseline.
+      - run: npm run eval:retrieval:test
+      - run: npm run typecheck
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: { shard: [1, 2] }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: npm ci
+      - run: npm test -- --shard=${{ matrix.shard }}/2
