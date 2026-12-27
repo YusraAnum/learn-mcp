@@ -45,7 +45,7 @@ By a separate Claude agent that had not written the code. It only read: commit `
 | 3 | Important | One command on my computer could deploy to production without tests | Fixed: a production build is refused outside the pipeline |
 | 4 | Important | A change to a skill (`.md`) started no release | Fixed: `src/` and `policies/` always start one |
 | 5 | Important | One line of the tenant check could not fail | Fixed: it now counts orders whose number was worked out by hand |
-| 6 | Important | The checks by hand ran on an earlier staging build | **Open.** Run them again on the build that goes to production |
+| 6 | Important | The checks by hand ran on an earlier staging build | Fixed: run again on the pipeline's build of `6e747a4`, before it went to production: tenants 6 of 6, oracle 11 of 11, browser 12 of 12. Then tenants and oracle on production too |
 | 7 | Important | The smoke check doesn't prove which build is live | Fixed: each version is named after its commit, and the pipeline checks it |
 | 8 to 11 | Minor | Gaps in the release checklist: the tested build, older waiting runs, sign-in migrations, a refused rollback | Fixed in `RELEASE.md` |
 | 12 | Minor | The eval gate didn't see the server's instructions and skills | Fixed: it does now |

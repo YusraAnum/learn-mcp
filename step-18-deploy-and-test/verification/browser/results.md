@@ -1,6 +1,6 @@
 # Widgets in a real browser
 
-2026-12-27T18:34Z, https://learn-mcp-step-18-staging.learn-mcp-3-a02.workers.dev, Chrome driven by Playwright. **12 of 12 pass.**
+2026-12-27T20:18Z, https://learn-mcp-step-18-staging.learn-mcp-3-a02.workers.dev, Chrome driven by Playwright. **12 of 12 pass.**
 
 | Check | User | Tool | What the widget showed | Console errors | Result |
 | --- | --- | --- | --- | --- | --- |

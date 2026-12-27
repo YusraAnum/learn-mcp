@@ -73,6 +73,10 @@ What going back does not do:
 
 ## Changelog
 
+### 1.0.1, 28 December 2026
+
+- Faster answers for customers far from the United States: the server now runs next to its database. Nothing changes in the tools, and nobody has to connect again.
+
 ### 1.0.0, 27 December 2026
 
 - The first production release, with everything from steps 1 to 17.

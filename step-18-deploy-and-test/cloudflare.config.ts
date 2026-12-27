@@ -15,6 +15,10 @@ export default defineConfig(({ mode }) => {
 		...(env.domain && { domains: [env.domain] }),
 		compatibilityDate: "2026-12-17", // newest date the installed local runtime supports; a later date fails
 		entrypoint: "src/index.ts",
+		// Every call makes several trips to Neon, which is in Ohio. So the Worker
+		// runs there too, and only the user's one request crosses the ocean. The
+		// sign-in database (D1) is in the eastern United States as well.
+		placement: { region: "aws:us-east-2" },
 		// Hashes passwords outside the Worker's 10 ms of CPU
 		// (src/auth/password-hasher.ts). It stores nothing; "sqlite" is the
 		// only kind the free plan has.
