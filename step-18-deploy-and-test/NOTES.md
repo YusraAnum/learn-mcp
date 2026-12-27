@@ -3,7 +3,7 @@
 Live server: https://learn-mcp-step-18.learn-mcp-3-a02.workers.dev/mcp
 Staging server: https://learn-mcp-step-18-staging.learn-mcp-3-a02.workers.dev/mcp
 Route: On my own
-Hours: in class 0 · at home 5.1 · total 5.1 (from the timestamps of the build chat)
+Hours: in class 0 · at home 5.3 · total 5.3 (from the timestamps of the build chat)
 
 The plan is in `plan.md`, the release checklist and changelog in `RELEASE.md`, the review rules and findings in `REVIEW.md`, the 15 test prompts with their results in `TEST-PLAN.md`, and the evidence for the released commit in `VERIFICATION.md`.
 
@@ -31,9 +31,9 @@ A push to `main` runs the tests, builds once for each environment, deploys to st
 ## Results
 
 - 588 of 588 tests, typecheck and architecture check pass, on my computer and in GitHub.
-- 15 of 15 prompts pass in Claude and in ChatGPT on production, and all 31 tools ran in both. The three with a screen also pass in Claude Desktop.
+- 15 of 15 prompts pass in Claude and in ChatGPT on production (release 1.0.0), and all 31 tools ran in both. Three of the four with a screen also pass in Claude Desktop.
 - On staging: tenants 6 of 6, oracle 11 of 11, browser 12 of 12.
-- Going back to the old version on production took 4 seconds. Then 1.0.1 ran on 10% of the calls for 15 minutes, and then on all of them.
+- Release 1.0.1 went live for everybody first. Then I practised going back, which took 4 seconds. After that, 1.0.1 ran on 10% of the calls for 15 minutes, and then on all of them.
 
 Screenshots: `claude.png` and `chatgpt.png` (prompt 2, the sales chart from the production server).
 

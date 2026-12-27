@@ -27,7 +27,7 @@ I don't own a domain, so both use the free `workers.dev` address. The config get
 
 ## From a commit to production
 
-1. **Every push** runs the 587 tests, the typecheck and the architecture check.
+1. **Every push** runs all tests (587 when I approved this plan, 588 now), the typecheck and the architecture check.
 2. **On main**, the same commit is built once for each environment, and staging's build is deployed.
 3. **A short check of staging** by the pipeline: it answers, and it refuses a call without a sign-in.
 4. **By hand on staging**, signed in as both test users: the oracle comparison, the browser check and a cross-tenant check.

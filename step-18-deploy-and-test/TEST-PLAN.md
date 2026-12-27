@@ -27,7 +27,7 @@ Every tool and every screen, in the apps customers use. Alice's company in Claud
 | 14 | Invite newcolleague@example.com as a member. Then remove newcolleague@example.com from the company. | invite_member, remove_member | none | Asks before the invitation. The removal is refused: that person never joined |
 | 15 | What happened since yesterday, and was anyone refused something? | list_recent_events, list_audit_log | none | The orders from 7 and 8 are there, for this company only |
 
-**Claude Desktop** uses the same connector and account as claude.ai: prompts 2, 6 and 10 again, because the three screens are what can differ.
+**Claude Desktop** uses the same connector and account as claude.ai: prompts 2, 6 and 10 again, because their screens are what can differ.
 
 ## Results
 
@@ -49,4 +49,4 @@ Every tool and every screen, in the apps customers use. Alice's company in Claud
 | 14 | pass, the removal was refused | pass, the removal was refused | |
 | 15 | pass, only Alice's company | pass, only Bob's company | |
 
-The Claude Desktop prompts ran in the app's **Code** tab, during the gradual rollout of 1.0.1. The other prompts ran on 1.0.0.
+The Claude Desktop prompts ran in the app's **Code** tab, during the gradual rollout of 1.0.1. The other prompts ran on 1.0.0. After 1.0.1 was live for everybody, I ran prompt 2 again in ChatGPT: pass, 454 orders.

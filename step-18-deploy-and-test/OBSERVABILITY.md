@@ -49,7 +49,7 @@ Background work has a trace of its own. Search for the same `app.request_id` to 
 | `get_report_status` | 16 | 482 | 1,726 |
 | `open_order_form` | 9 | 1,469 | 4,269 |
 
-**Most of the time is distance.** In a trace of a call from Claude, the Worker ran in Virginia (`IAD`) and each database connection took about 200 ms. In a call from ChatGPT it ran in Mumbai (`BOM`), and each took about 1,000 ms, because the databases are in Ohio. A call that connects one after another pays that each time. To make it faster, run the Worker near the database (Smart Placement) or connect fewer times. We changed neither.
+**Most of the time is distance.** In a trace of a call from Claude, the Worker ran in Virginia (`IAD`) and each database connection took about 200 ms. In a call from ChatGPT it ran in Mumbai (`BOM`), and each took about 1,000 ms, because the databases are in Ohio. A call that connects one after another pays that each time. To make it faster, run the Worker near the database (Smart Placement) or connect fewer times. Step 17 changed neither. Release 1.0.1 of step 18 runs the Worker near the database: see `VERIFICATION.md`.
 
 **A trap:** a query for metrics grouped by tool gave us only the ten largest groups, and all of them were `ok`. It looked as if nothing had been refused. The figures above are counted from the log lines.
 

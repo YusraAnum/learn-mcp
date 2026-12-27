@@ -52,3 +52,18 @@ By a separate Claude agent that had not written the code. It only read: commit `
 | 13 | Minor | A server that is down counted as "refused" | Fixed |
 
 The reviewer found no other break of the blocking rules. It could not check GitHub's settings, live databases or real logs.
+
+## Review of release 1.0.1, 28 December 2026
+
+By a separate Claude agent that only read: commit `0569b2f` against `6e747a4`. It ran after the release, because I had skipped it before. **Nothing blocking.** Both versions can be live at the same time.
+
+| # | Level | Finding | What was done |
+| --- | --- | --- | --- |
+| 1 | Important | The release went to everybody first, but the plan says to a part of the traffic first | Written down with the reason in `VERIFICATION.md` |
+| 2 | Important | No review by a second AI before production | This is that review |
+| 3 | Important | On production, the signed-in tenant check was not run for 1.0.1 | Fixed: tenants 6 of 6 and oracle 11 of 11 on production |
+| 4 | Minor | The comment in `cloudflare.config.ts` says that only one request crosses the ocean. A write may still cross it, to the user's Durable Object | `VERIFICATION.md` says so. The comment changes with the next release, because a change to that file starts one |
+| 5 to 8 | Minor | Notes that were out of date or too general | Fixed |
+| 9 | Minor | The link to the defence video is missing | Open |
+
+It could not check whether the sign-in limit still sees each visitor's own address when the Worker runs far from them. I checked that on staging: it does.
