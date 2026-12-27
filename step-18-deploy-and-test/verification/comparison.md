@@ -1,6 +1,6 @@
 # Oracle comparison
 
-2026-12-27T20:31Z, https://learn-mcp-step-18.learn-mcp-3-a02.workers.dev. **11 of 11 match.**
+2026-12-27T22:32Z, https://learn-mcp-step-18-staging.learn-mcp-3-a02.workers.dev. **11 of 11 match.**
 
 | # | User | Question | Oracle | Server | Result |
 | --- | --- | --- | --- | --- | --- |

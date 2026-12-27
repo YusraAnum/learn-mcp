@@ -34,17 +34,19 @@ Every tool and every screen, in the apps customers use. Alice's company in Claud
 | # | Claude (Alice) | ChatGPT (Bob) | Claude Desktop |
 | --- | --- | --- | --- |
 | 1 | pass. Another person's connector was on too, so Claude showed both. It was off from here on | pass | |
-| 2 | pass, 452 orders | pass, 446 orders: it asked only up to today, 28 December | |
+| 2 | pass, 452 orders | pass, 446 orders: it asked only up to today, 28 December | pass, 454 orders with the two from prompts 7 and 8 |
 | 3 | pass | pass | |
 | 4 | pass | pass | |
 | 5 | pass, 15% | pass, 10% | |
-| 6 | pass | pass | |
+| 6 | pass | pass | pass, nothing saved |
 | 7 | pass, asked first, SO-2026-0453 | pass at the second try, asked first, SO-2026-0454. At the first try I ran 8 before I had answered 7. A user has one draft, so both were in it. The question showed that, and nothing wrong was saved | |
 | 8 | pass, asked before both, SO-2026-0454 | pass, asked before both, SO-2026-0453 | |
 | 9 | pass, 4 saved and 4 left out with their reasons | pass at the second try, the same 4 and 4. At the first try ChatGPT chose the step 17 connector, which was still on. I refused, and nothing was imported | |
-| 10 | pass, published only after I approved | pass, published only after I approved | |
+| 10 | pass, published only after I approved | pass, published only after I approved | pass, the report waits for approval. I did not approve this one |
 | 11 | pass | pass, asked first | |
 | 12 | pass | pass, asked before each change | |
 | 13 | pass, cites "Gift cards", line 1 | pass, cites "Gift cards", line 1 | |
 | 14 | pass, the removal was refused | pass, the removal was refused | |
 | 15 | pass, only Alice's company | pass, only Bob's company | |
+
+The Claude Desktop prompts ran in the app's **Code** tab, during the gradual rollout of 1.0.1. The other prompts ran on 1.0.0.
