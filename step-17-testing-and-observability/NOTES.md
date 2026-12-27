@@ -46,7 +46,7 @@ Ten planted violations, one for each part of the rules, were all caught.
 - Browser: 12 of 12.
 - Live logs, a trace and the metrics are described in `OBSERVABILITY.md`.
 
-Screenshots: `claude.png` and `chatgpt.png`.
+Screenshots: `claude.png` (prompt 2, with the chart) and `chatgpt.png` (prompt 15, the order form opens). `ci.png`, `eval-results.png` and `trace.png` show the passing CI run, the eval results and the trace of a tool call from a chat.
 
 ## Practice
 
@@ -54,11 +54,8 @@ Practice: 1 D, 2 B, 3 B, 4 C, 5 B, 6 D, 7 A, 8 D, 9 D, 10 D, 11 C, 12 A, 13 B, 1
 
 ## Reflection
 
-**What I learned:**
-In this step, I learned how important testing and observability are for building a reliable MCP server. I understood the difference between unit tests, integration tests and evals. I also learned how logs, traces and metrics help us find problems. One important lesson was that passing tests is not enough; we also need to check the actual application and verify its business answers.
+**What I learned:** In this step, I learned how important testing and observability are for building a reliable MCP server. I understood the difference between unit tests, integration tests and evals. I also learned how logs, traces and metrics help us find problems. One important lesson was that passing tests is not enough; we also need to check the actual application and verify its business answers.
 
-**What was difficult and how I handled it:**
-The most challenging part was completing 30 manual eval prompts in both Claude and ChatGPT because I did not have Claude API credits. I completed the manual testing and improved the results. I also tested the architecture rules by intentionally adding a database import and confirming that the check caught it. This helped me understand how important clear rules and proper verification are.
+**What was hard and how I handled it:** The most challenging part was completing 30 manual eval prompts in both Claude and ChatGPT because I did not have Claude API credits. I completed the manual testing and improved the results. I also tested the architecture rules by intentionally adding a database import and confirming that the check caught it. This helped me understand how important clear rules and proper verification are.
 
-**What I want to learn next:**
-I want to learn more about automated evals, browser testing and tracing. In the next step, I want to focus on deploying my MCP server and testing it properly in Claude and ChatGPT.
+**What I want to learn next:** I want to learn more about automated evals, browser testing and tracing. In the next step, I want to focus on deploying my MCP server and testing it properly in Claude and ChatGPT.

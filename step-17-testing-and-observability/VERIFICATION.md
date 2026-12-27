@@ -1,11 +1,11 @@
 # Verification: Stockroom sales server, step 17, 27 December 2026
 
-For the commit tagged `step-17-done`. Deployed version: `0548df0a-1a96-46ef-b90c-21d417a7d0ae` at https://learn-mcp-step-17.learn-mcp-3-a02.workers.dev/mcp. The two test users are Alice (shared database) and Bob (enterprise database), in two test companies.
+For the commit tagged `step-17-done`. The code is that of commit `3536054`; after it came only this link and the screenshots. Deployed version: `0548df0a-1a96-46ef-b90c-21d417a7d0ae` at https://learn-mcp-step-17.learn-mcp-3-a02.workers.dev/mcp. The two test users are Alice (shared database) and Bob (enterprise database), in two test companies.
 
 | Level | What ran | Result | Evidence |
 | --- | --- | --- | --- |
-| 1. Source code | `npm run typecheck`, `scripts/check-architecture.sh` | pass, on my computer | The rules are in `ARCHITECTURE.md`. CI runs both on every push (`.github/workflows/step-17.yml`) |
-| 2. Automated tests | 587 tests, with the cross-tenant suite, and 30 eval prompts by hand in each app | 587 of 587. Claude 29 of 30 at first, then 30. ChatGPT 28 of 30 at first, then 29 | `test/`, `evals/manual-pass.md` |
+| 1. Source code | `npm run typecheck`, `scripts/check-architecture.sh` | pass, on my computer and in CI | [CI run on commit `3536054`](https://github.com/YusraAnum/learn-mcp/actions/runs/52142375447). The rules are in `ARCHITECTURE.md` |
+| 2. Automated tests | 587 tests, with the cross-tenant suite, and 30 eval prompts by hand in each app | 587 of 587. Claude 29 of 30 at first, then 30. ChatGPT 28 of 30 at first, then 29 | The same CI run for the tests, `evals/manual-pass.md` for the prompts |
 | 3. Browser | Playwright in Chrome: 9 oracle cases, the next page, the dark theme and the order form, with the live server's own widgets and data | 12 of 12, no console errors, after two fixes to the check itself | `verification/browser/results.md` and its screenshots |
 | 4. Domain | 11 questions that I answered in Excel or from the policy files, compared exactly | 11 of 11 | `verification/oracle.md`, `verification/comparison.md` |
 
@@ -21,6 +21,7 @@ For the commit tagged `step-17-done`. Deployed version: `0548df0a-1a96-46ef-b90c
 | 2 | ChatGPT said "No" about a sales target that was never set (prompt 21) | `get_company_settings` now shows the target, or that none is set |
 | 2 | Top products came without a chart (prompt 2) | The description. Claude now shows the chart, ChatGPT still doesn't |
 | 2 | One test of the request limit could fail when a minute ended during it | The test |
+| 2 | In one repeat on my computer, 1 of 587 tests failed: the test database didn't answer within its time limit while other checks ran beside it | Nothing. That half passed again when it ran alone, and all tests pass in CI |
 | 3 | First run, 0 of 12: the script left out a header that the server requires. The server was right to refuse | The script |
 | 3 | Second run, 11 of 12: the preview page had no icon, so Chrome logged a 404 | The preview page |
 | 4 | My first answer to case 8 was 3. I had typed over a cell | I corrected the cell and counted again before the comparison |
