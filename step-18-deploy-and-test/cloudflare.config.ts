@@ -4,8 +4,7 @@ import { ACCOUNT_ID, environmentFor } from "./environments.ts";
 
 // One config for every environment. The mode picks the names and IDs from
 // environments.ts: cf dev runs in "development" mode, the tests in "test" mode,
-// and npm run deploy:staging or deploy:production names its mode, so the target
-// never depends on a default.
+// and every deploy names its mode. Production is refused outside the pipeline.
 export default defineConfig(({ mode }) => {
 	const env = environmentFor(mode);
 	return {

@@ -25,13 +25,18 @@ check("Alice gets Alice's rule, and nothing of Bob's", policyA.includes("up to 1
 check("Bob gets Bob's rule, and nothing of Alice's", policyB.includes("no more than 10%") && !policyB.includes("up to 15%"));
 
 // Asking for the other company by its ID must change nothing.
-for (const [who, token, other, foreign] of [["Alice", alice, orgB, "no more than 10%"], ["Bob", bob, orgA, "up to 15%"]] as const) {
-  const asked = await callTool(token, "search_sales_policy", { question: QUESTION, orgId: other }).then(text, () => "refused");
-  check(`${who} can't ask for the other company by its ID`, !asked.includes(foreign));
+for (const [who, token, other, own, foreign] of [["Alice", alice, orgB, "up to 15%", "no more than 10%"], ["Bob", bob, orgA, "no more than 10%", "up to 15%"]] as const) {
+  // The extra field is dropped, so the answer is the user's own rule. An error
+  // stops this script: a server that is down has proved nothing.
+  const asked = text(await callTool(token, "search_sales_policy", { question: QUESTION, orgId: other }));
+  check(`${who} can't ask for the other company by its ID`, asked.includes(own) && !asked.includes(foreign));
 }
 
-const lists = await Promise.all([alice, bob].flatMap((t) => ["get_company_settings", "list_orders", "get_sales_summary"].map((tool) => callTool(t, tool, tool === "get_sales_summary" ? { groupBy: "month" } : {}))));
-check("no other answer names the other company", lists.every((answer, i) => !answer.isError && !text(answer).includes(i < 3 ? orgB : orgA)));
+// Both companies start from the same sample orders, so an order can't be
+// recognised as the other's. But one company's rows added to the other's would
+// change this count, which was worked out by hand (verification/oracle.md).
+const orders = await Promise.all([alice, bob].map((t) => callTool(t, "list_orders", { product: "Green Tea", from: "2026-04-01", to: "2026-04-30" })));
+check("each user's orders are counted once: 2, not 4", orders.every((answer) => answer.structuredContent?.totalMatching === 2));
 
 console.log(`${SERVER}: ${failed ? `${failed} failed` : "all passed"}`);
 if (failed) process.exitCode = 1;

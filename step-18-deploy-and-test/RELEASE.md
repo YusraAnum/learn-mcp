@@ -10,7 +10,7 @@ One release, from a commit to production. Work from top to bottom. If a line fai
 
 ## 2. On staging
 
-- [ ] Migrations first, by hand: `npm run db:migrate:all:staging`.
+- [ ] Migrations first, by hand. Neon: `npm run db:migrate:all:staging`. The sign-in database, if `migrations/` has a new file: `npx cf d1 migrations apply <staging authDb in environments.ts>`.
 - [ ] Push to `main`. GitHub runs the tests, builds once, deploys to staging and runs the smoke check.
 - [ ] Sign in: `npm run login -- alice`, then `npm run login -- bob`. A sign-in lasts an hour.
 - [ ] `npm run tenants`: no company sees another.
@@ -21,15 +21,17 @@ One release, from a commit to production. Work from top to bottom. If a line fai
 ## 3. To production
 
 - [ ] A review by a second AI, following [REVIEW.md](REVIEW.md). Nothing blocking is open.
-- [ ] Migrations first, by hand: `npm run db:migrate:all:prod`.
-- [ ] Write down the version ID that is live now. It is the way back.
+- [ ] Migrations first, by hand, on production: `npm run db:migrate:all:prod`, and `npx cf d1 migrations apply <production authDb>` for a new sign-in migration.
+- [ ] Write down the version ID that is live now: `npm run live -- production`. It is the way back.
+- [ ] Reject every older run that still waits in GitHub. Approving one later would put the old code back.
 - [ ] In GitHub, open the run and approve **production**. It gets the build that was made before staging, not a new one.
-- [ ] `npm run smoke -- production` passes. The pipeline runs it too.
+- [ ] The pipeline's last steps pass: this commit's build is live, and the smoke check.
+- [ ] Signed in on production (`npm run login -- alice --production`, and bob): `npm run tenants -- --production`. This is the first check that reaches the databases.
 - [ ] Ask one real question in Claude and one in ChatGPT.
 
-**The first time only:** a new Worker has no secrets yet, and the pipeline doesn't hold them. So the production Worker is created once by hand, with its own `BETTER_AUTH_SECRET` and `CONFIRMATION_KEY`. Later deploys keep them.
+**The first time only:** a new Worker has no secrets yet, and the pipeline doesn't hold them. So the production Worker is created once by hand, with its own `BETTER_AUTH_SECRET` and `CONFIRMATION_KEY`. Later deploys keep them. A production build on a computer is refused unless `PRODUCTION_BY_HAND=yes` is set, and this is the only use for it.
 
-**A risky change goes to a part of the traffic first.** The approved job gives it to everybody at once, so for a risky change don't approve it. Upload the version without traffic, give it 10%, watch for 15 minutes, then 100%:
+**A risky change goes to a part of the traffic first.** The approved job gives it to everybody at once, so for a risky change don't approve it. Empty `.cloudflare/output`, download `step-18-production` from that run into it, so it is the tested build and not an old one. Then upload the version without traffic, give it 10%, watch for 15 minutes, then 100%:
 
 ```bash
 npx cf workers versions create --prebuilt --mode production
@@ -55,8 +57,11 @@ Both versions use the same databases and queues at the same time, so both must w
 npx cf workers versions list --worker learn-mcp-step-18
 npx cf workers deployments create --worker learn-mcp-step-18 --strategy percentage \
   --versions '[{"version_id":"<OLD>","percentage":100}]'
+npm run live -- production
 npm run smoke -- production
 ```
+
+Cloudflare may refuse to go back if a secret has changed since that version. If the old code works with the new secret, add `--bypass-deployment-checks`.
 
 **Go back first, look for the cause afterwards.**
 

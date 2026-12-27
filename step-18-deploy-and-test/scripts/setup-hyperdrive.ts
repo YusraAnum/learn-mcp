@@ -152,6 +152,10 @@ async function main(): Promise<void> {
   const hosts = new Set([...target.values()].map((url) => url.hostname));
   if (hosts.size !== target.size || others.some((url) => hosts.has(url.hostname))) throw new SafeError("Two env files, or two lines of one, name the same Neon branch. Each needs its own.");
 
+  // A branch starts with its parent's owner password, so a leak in one environment would open the other.
+  const taken = new Set(others.map((url) => url.password));
+  if ([...target.values()].some((url) => taken.has(url.password))) throw new SafeError("Two environments have the same owner password. First run: npm run db:owner-password:staging");
+
   // 1. Development: new passwords, written straight into .env.
   for (const [binding, owner] of dev) {
     const password = newPassword();

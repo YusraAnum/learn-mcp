@@ -47,7 +47,7 @@ I don't own a domain, so both use the free `workers.dev` address. The config get
 
 - Make the Neon branches, and put their connection strings into two private files on my computer.
 - Make a Cloudflare token with few rights and put it into GitHub's secrets myself, never into a chat.
-- In GitHub: make the environments `staging` and `production`, with me as the approver of production.
+- In GitHub: make the environments `staging` and `production`, with me as the approver of production. Both allow only the `main` branch.
 - Sign up the two test users in each environment, and connect Claude and ChatGPT to production.
 
 ## Cost and limits
@@ -62,4 +62,4 @@ All free. After this the Cloudflare account holds 8 of 10 Hyperdrive configs and
 
 ## One limit of the pipeline
 
-A Cloudflare token can be limited to one account, but not to one Worker. So the token that deploys staging could also deploy production. What stops that is the workflow and GitHub's approval, not Cloudflare. For a client I would put staging and production in two Cloudflare accounts, each with its own token.
+A Cloudflare token can be limited to one account, but not to one Worker. So the token that deploys staging could also deploy production. What stops that is GitHub, not Cloudflare: only `main` can use the token, and production waits for approval. The branch rule matters, because a branch can change the workflow file. For a client I would put staging and production in two Cloudflare accounts, each with its own token.

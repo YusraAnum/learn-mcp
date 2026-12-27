@@ -1,9 +1,11 @@
 // The first check after every deploy, without signing in:
 //   npm run smoke -- staging      (or production)
 //
-// It proves that the right build is at the right address: the server names that
+// It proves that a server built for this address answers there: it names that
 // address as its own, turns away a call without a sign-in, and doesn't take a
 // made-up token. The pipeline runs it, so a broken deploy stops there.
+// It doesn't prove which build is live (npm run live) or that the databases
+// answer (npm run tenants, signed in).
 import { environments } from "../environments.ts";
 
 const name = process.argv[2];

@@ -1,5 +1,7 @@
 # Review rules: what a reviewer checks in this server
 
+Approved by me on 28 December 2026.
+
 For the second AI that reads each change before a release. **Read only: report, don't fix.** Rules change only with my approval, and never in the same commit as code they judge.
 
 ## How to report
@@ -31,3 +33,22 @@ Each finding has the file and line, what goes wrong with a concrete example, and
 - A changed tool name, description or input means a new manual eval pass.
 - The change does what its changelog line says, and nothing else.
 - `scripts/check-architecture.sh` passes, and [ARCHITECTURE.md](ARCHITECTURE.md) still describes the code.
+
+## Review of release 1.0.0, 28 December 2026
+
+By a separate Claude agent that had not written the code. It only read: commit `b72dced`. I decide what happens with each finding.
+
+| # | Level | Finding | What was done |
+| --- | --- | --- | --- |
+| 1 | Blocking | Staging and production have the same Neon owner password, because a branch copies it | Fixed: `npm run db:owner-password:staging` gave both staging branches their own, and I checked that they differ from production's. The setup script now refuses equal ones |
+| 2 | Important | A branch could change the workflow and use the staging token | Fixed: both GitHub environments allow only `main`, and production still needs my approval. Read back from GitHub |
+| 3 | Important | One command on my computer could deploy to production without tests | Fixed: a production build is refused outside the pipeline |
+| 4 | Important | A change to a skill (`.md`) started no release | Fixed: `src/` and `policies/` always start one |
+| 5 | Important | One line of the tenant check could not fail | Fixed: it now counts orders whose number was worked out by hand |
+| 6 | Important | The checks by hand ran on an earlier staging build | **Open.** Run them again on the build that goes to production |
+| 7 | Important | The smoke check doesn't prove which build is live | Fixed: each version is named after its commit, and the pipeline checks it |
+| 8 to 11 | Minor | Gaps in the release checklist: the tested build, older waiting runs, sign-in migrations, a refused rollback | Fixed in `RELEASE.md` |
+| 12 | Minor | The eval gate didn't see the server's instructions and skills | Fixed: it does now |
+| 13 | Minor | A server that is down counted as "refused" | Fixed |
+
+The reviewer found no other break of the blocking rules. It could not check GitHub's settings, live databases or real logs.

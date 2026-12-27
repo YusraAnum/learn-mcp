@@ -56,6 +56,10 @@ const development: Environment = {
 
 /** The environment for a mode. A mode nobody knows stops the build. */
 export function environmentFor(mode: string | undefined): Environment {
+  if (mode === "production" && !process.env.CI && process.env.PRODUCTION_BY_HAND !== "yes") {
+    // cf takes "production" when no mode is given, so a bare cf deploy ends here too.
+    throw new Error("Production is built by GitHub, after the tests and an approval (RELEASE.md). By hand, for the very first deploy only: PRODUCTION_BY_HAND=yes.");
+  }
   if (mode === "staging" || mode === "production") return environments[mode];
   if (mode === undefined || mode === "development" || mode === "test") return development;
   throw new Error(`Unknown mode "${mode}". Use development, staging or production.`);
