@@ -1,0 +1,107 @@
+# Step 18: from a commit to production.
+#   every push:   tests, typecheck, architecture check, one build per environment
+#   on main:      that build goes to staging, and is checked there
+#   production:   waits for a person's approval, then gets the build made above
+#
+# The two deploy jobs take the Cloudflare token from the GitHub environment they
+# name. "production" must have a required reviewer. The token is stored only in
+# the environments, so before they are set up a deploy fails instead of running.
+# Database migrations are not run here: a person runs them first (RELEASE.md).
+name: step-18
+on:
+  push:
+    # Notes and pictures don't change the Worker, so they start no release.
+    paths:
+      - "step-18-deploy-and-test/**"
+      - ".github/workflows/step-18.yml"
+      - "!step-18-deploy-and-test/**.md"
+      - "!step-18-deploy-and-test/**.png"
+  workflow_dispatch:
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: step-18-deploy-and-test
+env:
+  CF_SEND_TELEMETRY: "false"
+jobs:
+  architecture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      # The rules in ARCHITECTURE.md. Needs nothing installed.
+      - run: bash scripts/check-architecture.sh
+  retrieval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: npm ci
+      # Fails if fewer rules are found, or fewer off-topic questions refused, than the baseline.
+      - run: npm run eval:retrieval:test
+      - run: npm run typecheck
+  tests:
+    # With the cross-tenant suite, and the eval gate (test/evals/tools-tested.test.ts).
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: { shard: [1, 2] }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: npm ci
+      - run: npm test -- --shard=${{ matrix.shard }}/2
+  build:
+    # Built once here. The deploy jobs never build, so what was checked on
+    # staging and what goes to production come from the same commit and packages.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix: { mode: [staging, production] }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: npm ci
+      - run: npm run -s build:widgets
+      - run: npx cf build --mode ${{ matrix.mode }}
+      - run: npx cf deploy --prebuilt --mode ${{ matrix.mode }} --dry-run
+      - uses: actions/upload-artifact@v7
+        with:
+          name: step-18-${{ matrix.mode }}
+          path: step-18-deploy-and-test/.cloudflare/output
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+  staging:
+    needs: [architecture, retrieval, tests, build]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: staging
+    concurrency: step-18-staging
+    steps: &deploy
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: step-18-${{ github.job }}
+          path: step-18-deploy-and-test/.cloudflare/output
+      - run: npx cf deploy --prebuilt --mode ${{ github.job }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      - run: npm run smoke -- ${{ github.job }}
+  production:
+    needs: staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    concurrency: step-18-production
+    steps: *deploy

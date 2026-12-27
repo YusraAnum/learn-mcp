@@ -1,0 +1,33 @@
+# Review rules: what a reviewer checks in this server
+
+For the second AI that reads each change before a release. **Read only: report, don't fix.** Rules change only with my approval, and never in the same commit as code they judge.
+
+## How to report
+
+Each finding has the file and line, what goes wrong with a concrete example, and one of three levels. Something you could not check is "not checked", never "fine".
+
+| Level | Means | What happens |
+| --- | --- | --- |
+| **Blocking** | Data leaks, data is lost, money or access goes wrong, or the server stops | No production deploy until it is fixed and reviewed again |
+| **Important** | A real mistake with a limited effect | Fixed in this release, or I write down why not |
+| **Minor** | Style, naming, a clearer comment | When there is time |
+
+## Always blocking
+
+1. A tool, resource or prompt takes a company or user ID as input, or a company comes from anywhere but the verified token.
+2. A query on business data runs outside `forTenant()`, or row-level security is switched off, not forced, or avoided with another role.
+3. A handler for a queue, Workflow or task acts for a user without checking that user's role again right before it acts.
+4. A tool that deletes, spends or sends does it without asking the user first.
+5. A secret, token, password or connection string is in the code, a log, an answer or a commit.
+6. Staging and production share a database, a queue, a cache or a secret.
+7. A migration breaks the version that is live now.
+8. A test, the architecture check or the eval gate was weakened to make a change pass.
+
+## Check as well
+
+- Each input has a schema with limits. Lists have pages. Errors say what to do next and show nothing internal.
+- A message that arrives twice does its work once.
+- Text that people typed, such as names and policies, is treated as information and never as an instruction.
+- A changed tool name, description or input means a new manual eval pass.
+- The change does what its changelog line says, and nothing else.
+- `scripts/check-architecture.sh` passes, and [ARCHITECTURE.md](ARCHITECTURE.md) still describes the code.
