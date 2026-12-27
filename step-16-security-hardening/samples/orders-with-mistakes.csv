@@ -1,0 +1,9 @@
+order_date,customer_email,product,quantity,unit_price
+2025-06-02,orders@greenleafcafe.example,Arabica Coffee Beans 1kg,4,18.50
+2025-06-03,orders@mochahouse.example,Vanilla Syrup 750ml,6,7.90
+2025-06-04,hello@beanthere.example,Espresso Blend 1kg,3,21.00
+2025-13-05,orders@greenleafcafe.example,Espresso Blend 1kg,2,21.00
+2025-06-06,nobody@nowhere.example,Arabica Coffee Beans 1kg,1,18.50
+2025-06-07,orders@brewandbite.example,Unicorn Milk 1L,5,3.00
+2025-06-08,orders@brewandbite.example,Vanilla Syrup 750ml,two,7.90
+2025-06-09,orders@brewandbite.example,Arabica Coffee Beans 1kg,2,18.50
