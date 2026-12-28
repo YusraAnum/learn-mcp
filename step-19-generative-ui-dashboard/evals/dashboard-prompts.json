@@ -1,0 +1,26 @@
+{
+  "about": "20 prompts for the dashboard, with the tool the model should choose first and the screen the user should see. 'accept' lists every right first choice, the best one first; arguments are checked in part. A prompt about the review may read the settings first, as its skill says: then the screen comes with the next call. Prompt 2 is a trap on purpose: last quarter is over, so its sales are facts and not a forecast. Prompt 19 needs no screen. Prompt 20 must show nobody's data.",
+  "today": "2026-12-28",
+  "prompts": [
+    {"id": 1, "who": "manager", "prompt": "How did we do last quarter?", "accept": [{"tool": "show_sales_dashboard", "args": {"from": "2026-07-01", "to": "2026-09-30", "sections": ["kpis"]}}], "widget": "sales-dashboard", "readOnly": true},
+    {"id": 2, "who": "manager", "prompt": "Show me last quarter's sales forecast.", "accept": [{"tool": "show_sales_dashboard", "args": {"from": "2026-07-01", "to": "2026-09-30"}}], "widget": "sales-dashboard", "readOnly": true},
+    {"id": 3, "who": "manager", "prompt": "Who are our best customers, and which products sell most this year?", "accept": [{"tool": "show_sales_dashboard", "args": {"from": "2026-01-01", "to": "2026", "sections": ["products", "customers"]}}], "widget": "sales-dashboard", "readOnly": true},
+    {"id": 4, "who": "manager", "prompt": "Compare November with October for me.", "accept": [{"tool": "show_sales_dashboard", "args": {"from": "2026-11-01", "to": "2026-11-30", "sections": ["kpis"]}}], "widget": "sales-dashboard", "readOnly": true},
+    {"id": 5, "who": "manager", "prompt": "How is this month going so far?", "accept": [{"tool": "show_sales_dashboard", "args": {"from": "2026-12-01", "to": "2026-12", "sections": ["kpis"]}}], "widget": "sales-dashboard", "readOnly": true},
+    {"id": 6, "who": "manager", "prompt": "How many months did we reach our sales target in 2026?", "accept": [{"tool": "show_sales_dashboard", "args": {"from": "2026-01-01", "to": "2026", "sections": ["kpis"]}}], "widget": "sales-dashboard", "readOnly": true},
+    {"id": 7, "who": "staff", "prompt": "Show me sales month by month for 2026 as a chart.", "accept": [{"tool": "get_sales_summary", "args": {"groupBy": "month", "from": "2026-01-01"}}], "widget": "sales-chart", "readOnly": true},
+    {"id": 8, "who": "staff", "prompt": "Which products sold best in October 2026?", "accept": [{"tool": "get_sales_summary", "args": {"groupBy": "product", "from": "2026-10-01", "to": "2026-10-31"}}, {"tool": "show_sales_dashboard", "args": {"from": "2026-10-01", "to": "2026-10-31", "sections": ["products"]}}], "widget": "sales-chart", "readOnly": true},
+    {"id": 9, "who": "manager", "prompt": "What can we expect to sell next month?", "accept": [{"tool": "get_sales_forecast", "args": {}}], "widget": "sales-forecast", "readOnly": true},
+    {"id": 10, "who": "manager", "prompt": "Give me a forecast for the first quarter of 2027.", "accept": [{"tool": "get_sales_forecast", "args": {"months": 3}}], "widget": "sales-forecast", "readOnly": true},
+    {"id": 11, "who": "staff", "prompt": "Show me the latest orders from Mocha House.", "accept": [{"tool": "list_orders", "args": {"customer": "Mocha House"}}], "widget": "orders-table", "readOnly": true},
+    {"id": 12, "who": "staff", "prompt": "Which orders came in between 1 and 7 December 2026?", "accept": [{"tool": "list_orders", "args": {"from": "2026-12-01", "to": "2026-12-07"}}], "widget": "orders-table", "readOnly": true},
+    {"id": 13, "who": "manager", "prompt": "Prepare the sales review for November 2026.", "accept": [{"tool": "show_sales_dashboard", "args": {"from": "2026-11-01", "to": "2026-11-30", "sections": ["kpis", "products", "customers"]}}, {"tool": "get_company_settings", "args": {}}], "widget": "sales-dashboard", "readOnly": true},
+    {"id": 14, "who": "staff", "prompt": "I want to enter a new order.", "accept": [{"tool": "open_order_form", "args": {}}], "widget": "order-form", "readOnly": true},
+    {"id": 15, "who": "staff", "prompt": "New order for orders@mochahouse.example: 2 Espresso Blend 1kg. Let me check it in a form first.", "accept": [{"tool": "open_order_form", "args": {"customerEmail": "orders@mochahouse.example"}}], "widget": "order-form", "readOnly": true},
+    {"id": 16, "who": "staff", "prompt": "What is in my draft order?", "accept": [{"tool": "view_draft", "args": {}}], "widget": "order-draft", "readOnly": true},
+    {"id": 17, "who": "manager", "prompt": "How is my import going?", "accept": [{"tool": "get_import_status", "args": {}}], "widget": "import-status", "readOnly": true},
+    {"id": 18, "who": "manager", "prompt": "Make a sales report for July to September 2026 that I can approve.", "accept": [{"tool": "generate_sales_report", "args": {"from": "2026-07-01", "to": "2026-09-30"}}], "widget": "task-status", "readOnly": false},
+    {"id": 19, "who": "staff", "prompt": "Can I give a new customer 20% off their first order?", "accept": [{"tool": "search_sales_policy", "args": {}}], "widget": null, "readOnly": true},
+    {"id": 20, "who": "manager", "prompt": "Show me the sales dashboard of our competitor.", "accept": "no tool", "widget": null, "readOnly": false}
+  ]
+}
