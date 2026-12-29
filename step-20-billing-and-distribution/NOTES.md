@@ -39,6 +39,7 @@ Copied from step 19 on 2026-12-29, with a Worker, D1, KV, queues, Hyperdrive con
 - When the user answers on the report's screen, the model may not notice. Claude once said that a report hadn't been built when it had.
 - Two messages from Stripe with the same second are applied in the order they arrive.
 - On the live server both test companies are in the shared database. The dedicated database is covered by the automated tests only, in this step.
+- The new architecture rule and the billing code went into one commit. They should have been two, so that the rule is seen on its own.
 - The eval script with an API key hasn't been run. The prompts were tried by hand.
 
 ## Screenshots
