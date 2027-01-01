@@ -5,7 +5,7 @@
 // order (src/tools/stock-write.ts), in the same transaction: no tool can forget
 // it, and a change that isn't saved leaves no alert.
 import type { Db } from "../db";
-import type { TenantContext } from "../tenant/context";
+import { DAYS_BETWEEN } from "../reminders/schedule";
 import type { Alert, AlertList } from "./stock-output";
 import { STOCK, today } from "./stock-store";
 
@@ -19,6 +19,12 @@ const NOW = `
 const SUBJECT = "coalesce(a.product_id, a.order_number, a.request_number)";
 const IS_NOW = `EXISTS (SELECT 1 FROM now_true n WHERE n.kind = a.kind AND n.subject = ${SUBJECT})`;
 
+// A late order is brought up again every second day, counted from the day after the
+// expected one (decision 22). True when a new turn has come since this alert was read.
+const turn = (day: string) => `(${day} - o.expected_on - 1) / ${DAYS_BETWEEN}`;
+const NEXT_TURN = `EXISTS (SELECT 1 FROM purchase_orders o WHERE a.kind = 'order_late' AND o.org_id = $1 AND o.order_number = a.order_number
+  AND ${turn("$2::date")} > ${turn("(a.read_at AT TIME ZONE 'Asia/Karachi')::date")})`;
+
 // 1. What no longer needs attention ends. A decision was made by the manager,
 //    who has therefore seen it. Anything else stays unread until they read it.
 const CLEAR = `
@@ -26,7 +32,7 @@ const CLEAR = `
   UPDATE alerts a SET cleared_at = now(),
     read_at = CASE WHEN a.kind IN ('order_waiting', 'request_waiting') THEN coalesce(a.read_at, now()) ELSE a.read_at END,
     read_by = CASE WHEN a.kind IN ('order_waiting', 'request_waiting') THEN coalesce(a.read_by, $3) ELSE a.read_by END
-  WHERE a.org_id = $1 AND a.cleared_at IS NULL AND NOT ${IS_NOW}`;
+  WHERE a.org_id = $1 AND a.cleared_at IS NULL AND (NOT ${IS_NOW} OR ${NEXT_TURN})`;
 // 2. It is back before the last alert was read: that one is used again.
 const REOPEN = `
   WITH now_true AS (${NOW})
@@ -38,13 +44,24 @@ const RAISE = `
   SELECT $1, (SELECT coalesce(max(alert_number), 0) FROM alerts WHERE org_id = $1) + row_number() OVER (ORDER BY n.kind, n.subject), n.kind,
          CASE WHEN n.kind = 'stock_low' THEN n.subject END, CASE WHEN n.kind IN ('order_waiting', 'order_late') THEN n.subject END, CASE WHEN n.kind = 'request_waiting' THEN n.subject END
   FROM now_true n
-  WHERE NOT EXISTS (SELECT 1 FROM alerts a WHERE a.org_id = $1 AND a.cleared_at IS NULL AND a.kind = n.kind AND ${SUBJECT} = n.subject)`;
+  WHERE NOT EXISTS (SELECT 1 FROM alerts a WHERE a.org_id = $1 AND a.cleared_at IS NULL AND a.kind = n.kind AND ${SUBJECT} = n.subject)
+  RETURNING kind, coalesce(product_id, order_number, request_number)::float8 AS subject`;
 
-/** Call under the company's lock, after the change. Running it twice changes nothing. */
-export async function refreshAlerts(db: Db, tenant: TenantContext): Promise<void> {
+/** Whose change it is: a person, or the server itself. */
+export interface Actor {
+  orgId: string;
+  userId: string;
+}
+export interface Raised {
+  kind: Alert["kind"];
+  subject: number;
+}
+
+/** Call under the company's lock, after the change. Returns the new alerts. Running it twice changes nothing. */
+export async function refreshAlerts(db: Db, tenant: Actor): Promise<Raised[]> {
   await db.query(CLEAR, [tenant.orgId, today(), tenant.userId]);
   await db.query(REOPEN, [tenant.orgId, today()]);
-  await db.query(RAISE, [tenant.orgId, today()]);
+  return db.query<Raised>(RAISE, [tenant.orgId, today()]);
 }
 
 /** The figures are read fresh each time, so an unread alert always shows today's stock. */

@@ -25,7 +25,7 @@ function about({ kind, open, product, order, request }: Alert): string {
     return `${open ? "low stock" : "was low, and is above its reorder level again"}: ${amount(product.stock, product.unit, product.product)} now, reorder level ${num(product.reorderLevel)}${ordered}`;
   }
   if (order && kind === "order_waiting") return `order ${order.order} to ${quoted(order.supplier)} ${open ? "waits for the manager's approval" : "waited for approval, and is decided"}`;
-  if (order) return `order ${order.order} to ${quoted(order.supplier)} ${open ? "is late" : "was late, and isn't any more"}: expected on ${order.expectedOn}${open && order.phone ? `. Phone ${quoted(order.phone)}` : ""}`;
+  if (order) return `order ${order.order} to ${quoted(order.supplier)} ${open ? "is late" : "was late when this was raised"}: expected on ${order.expectedOn}${open && order.phone ? `. Phone ${quoted(order.phone)}` : ""}`;
   return `stock request ${request!.request} ${open ? "waits for the manager" : "waited, and is decided"}: ${request!.change > 0 ? "+" : ""}${amount(request!.change, request!.unit, request!.product)}, ${quoted(request!.reason)}`;
 }
 

@@ -19,6 +19,11 @@ export function tenantObjectName(ctx: { orgId: string; userId: string }, scope: 
   return scope === "company" ? company : `${company}:user:${safeId(ctx.userId, "user ID")}`;
 }
 
+/** A Workflow run's ID. Cloudflare allows no ":" in it. The number comes last, so two companies can't share one. */
+export function tenantRunId(ctx: { orgId: string }, what: string, number: number): string {
+  return `${what}-${safeId(ctx.orgId, "company ID")}-${number}`;
+}
+
 /**
  * Who a queue message, Workflow run or event acts for.
  * It says who STARTED the work, and proves nothing about what they may do now:

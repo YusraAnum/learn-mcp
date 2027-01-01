@@ -126,7 +126,7 @@ const HISTORY = `
     WHERE m.org_id = $1 AND m.order_number = $2 GROUP BY m.entered_by, m.entered_at
   ) AS events ORDER BY events.at`;
 
-/** The longest delivery of the products decides, counted from today. */
+/** When the goods would come if they were ordered today. The longest delivery of the products decides. */
 const LIKELY = `
   SELECT ($3::date + max(p.delivery_days))::text AS "likelyOn" FROM purchase_order_items i
   JOIN products p ON p.org_id = i.org_id AND p.product_id = i.product_id WHERE i.org_id = $1 AND i.order_number = $2`;
@@ -165,9 +165,14 @@ export function getOrderText(o: OrderCard): string {
 export const approveOrderInput = z.object({
   order: z.number().int().positive().describe("The order's number."),
   decision: z.enum(["approve", "reject"]),
-  expectedOn: z.iso.date().optional().describe("When the supplier said the goods will come, YYYY-MM-DD. Only if the user knows it."),
+  expectedOn: z.iso.date().optional().describe("When the supplier said the goods will come, YYYY-MM-DD. Only if the user knows it. Left out: today and the delivery days of the products."),
   confirmationToken,
 });
+
+/** Without a date the app could never say that the order is late. null: no product has its delivery days. */
+async function expectedDay(db: Db, orgId: string, order: number, said: string | undefined): Promise<string | null> {
+  return said ?? (await db.query<{ likelyOn: string | null }>(LIKELY, [orgId, order, today()]))[0].likelyOn;
+}
 
 export const approveOrder: Change<z.infer<typeof approveOrderInput>, PurchaseOrder> = {
   async question(db, tenant, { order, decision, expectedOn }) {
@@ -175,13 +180,15 @@ export const approveOrder: Change<z.infer<typeof approveOrderInput>, PurchaseOrd
     const o = await readOrder(db, tenant.orgId, order);
     if (o.status !== "waiting") throw new ToolInputError(`Order ${order} is already ${o.status}. Nothing was changed.`);
     if (expectedOn && expectedOn < today()) throw new ToolInputError("The expected date is in the past. Nothing was changed.");
-    const end = decision === "approve" ? `${expectedOn ? `Expected on ${expectedOn}. ` : ""}The server doesn't contact the supplier: you still have to phone.` : "A rejected order can't be approved later.";
+    if (expectedOn && Date.parse(expectedOn) - Date.parse(today()) > 365 * 86_400_000) throw new ToolInputError("The expected date is more than a year away. Nothing was changed.");
+    const expected = decision === "approve" ? await expectedDay(db, tenant.orgId, order, expectedOn) : null;
+    const end = decision === "approve" ? `${expected ? `Expected on ${expected}. If it is late, the app reminds you from the next morning.` : "No day is known for the delivery, so the app can't remind you if it is late."} The server doesn't contact the supplier: you still have to phone.` : "A rejected order can't be approved later.";
     return { summary: `Do you really want to ${decision} this order?\n${orderText(o).replace(/, by ".*$/m, "")}\n${end}`, type: decision };
   },
   async apply(db, tenant, { order, decision, expectedOn }) {
     await db.query(
       "UPDATE purchase_orders SET status = $3, expected_on = $4, decided_by = $5, decided_at = now() WHERE org_id = $1 AND order_number = $2 AND status = 'waiting'",
-      [tenant.orgId, order, decision === "approve" ? "approved" : "rejected", decision === "approve" ? (expectedOn ?? null) : null, tenant.userId],
+      [tenant.orgId, order, decision === "approve" ? "approved" : "rejected", decision === "approve" ? await expectedDay(db, tenant.orgId, order, expectedOn) : null, tenant.userId],
     );
     return named(await readOrder(db, tenant.orgId, order), await nameReader(tenant));
   },

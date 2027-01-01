@@ -28,6 +28,8 @@ export default defineConfig(({ mode }) => {
 			// One per user per company: the rate limit and used confirmations
 			// (src/state/user-state.ts).
 			UserState: exports.durableObject({ storage: "sqlite" }),
+			// Waits for a delivery, one run per approved order (src/reminders/workflow.ts).
+			DeliveryReminder: exports.workflow({ name: `${env.worker}-delivery-reminder` }),
 		},
 		// Workers Logs: one entry per request, with its outcome and CPU time.
 		// Bodies are never recorded and token headers are redacted. Query
@@ -77,6 +79,8 @@ export default defineConfig(({ mode }) => {
 			// The UserState objects of this same Worker. src/state/index.ts is the
 			// only code that uses it, and it names each object from the token.
 			USER_STATE: bindings.durableObject({ worker: env.worker, exportName: "UserState" }),
+			// src/reminders/start.ts is the only code that uses it.
+			DELIVERY_REMINDERS: bindings.workflow({ name: `${env.worker}-delivery-reminder`, worker: env.worker, exportName: "DeliveryReminder" }),
 		},
 	},
 	};

@@ -71,6 +71,7 @@ Results on 1 January 2027, all passing:
 | Every tool that reads, as Alice, next to another shop in the same tables and one in its own database | Nothing of theirs appears |
 | Every stock tool that changes something, given another shop's product, supplier, order or request | Refused, with the same words as for one that doesn't exist. No row changes in either shop |
 | A supplier saved under a name the other shop uses | A new one in Alice's shop. Theirs keeps its number |
+| A delivery reminder started with another company's ID | It finds no order there and changes nothing in either company |
 | SQL without a `WHERE`, on each of the nine stock tables | Only the caller's rows |
 | SQL that writes a row for another shop | Refused by row-level security (42501) |
 | SQL that adds an entry for another shop's product under Alice's own company | Refused by the foreign key, which includes the company (23503) |

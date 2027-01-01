@@ -15,7 +15,7 @@ import { env } from "cloudflare:workers";
 import type { AuthInfo } from "@modelcontextprotocol/server";
 import type { JWTPayload } from "jose";
 import { MCP_RESOURCE, ROLES, type Role } from "../auth/auth";
-import { DatabaseUnavailableError, readPlacement, type Placement } from "../db";
+import { DatabaseUnavailableError, readPlacement, type Placement, type TenantRoute } from "../db";
 import { tenantEnvelopeSchema } from "./names";
 
 export interface TenantContext extends Placement {
@@ -55,6 +55,16 @@ export async function resolveTenant(claims: JWTPayload): Promise<ContextResult> 
 export async function resumeTenant(envelope: unknown): Promise<TenantContext | null> {
   const { orgId, userId, requestId } = tenantEnvelopeSchema.parse(envelope);
   return loadTenant(orgId, userId, requestId);
+}
+
+/**
+ * For background work that acts for NOBODY, such as the reminder of a late
+ * delivery: only where the company's data is. It has no user and no role, so it
+ * must never be used to do what a person asked for.
+ */
+export async function companyRoute(envelope: unknown): Promise<TenantRoute> {
+  const { orgId } = tenantEnvelopeSchema.parse(envelope);
+  return { orgId, database: (await readPlacement(orgId)).database };
 }
 
 async function loadTenant(orgId: string, userId: string, requestId: string): Promise<TenantContext | null> {

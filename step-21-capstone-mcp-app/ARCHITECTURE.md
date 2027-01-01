@@ -6,7 +6,7 @@ The boundaries of this server: which file alone may do what. Rules 1 to 4 are th
 
 ## How a request travels
 
-`src/index.ts` checks the token (`src/auth/`), counts the request (`src/security/limits.ts`), works out the company, user, role and database once (`src/tenant/context.ts`), then runs the tool. A tool reaches data only through `forTenant()` in `src/db.ts`. Work that runs later carries an envelope, and `resumeTenant()` checks the person's rights again before anything is done.
+`src/index.ts` checks the token (`src/auth/`), counts the request (`src/security/limits.ts`), works out the company, user, role and database once (`src/tenant/context.ts`), then runs the tool. A tool reaches data only through `forTenant()` in `src/db.ts`. Work that runs later carries an envelope, and `resumeTenant()` checks the person's rights again before anything is done. The delivery reminder acts for no person: `companyRoute()` gives it only the place of the company's data.
 
 ## The rules
 

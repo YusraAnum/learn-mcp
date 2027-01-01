@@ -35,6 +35,7 @@ import {
 } from "./tools/companies";
 import { ORDER_CARD_URI, REORDER_FORM_URI, registerWidgets, STOCK_TABLE_URI, WEEK_URI } from "./widgets";
 import { auditLogInput, auditLogOutput, auditLogText, listAuditLog } from "./tools/audit-log";
+import { startReminder } from "./reminders/start";
 import * as alerts from "./tools/alerts";
 import * as catalog from "./tools/catalog";
 import * as shop from "./tools/shop-settings";
@@ -679,7 +680,15 @@ const handler = createMcpHandler(
         outputSchema: purchaseOrder,
         annotations: ADDS,
       },
-      async (input, ctx) => confirmedChange(tenant, ctx, "approve_purchase_order", input, orders.approveOrder, orders.approvedOrderText)
+      async (input, ctx) => {
+        const { question, run } = askThenWrite(orders.approveOrder);
+        return confirmedWrite(tenant, ctx, "approve_purchase_order", input, question, async (tenant, input) => {
+          const order = await run(tenant, input);
+          // Only once it is saved: the run looks for an approved order.
+          if (order.status === "approved" && order.expectedOn) await startReminder(tenant, order.order);
+          return order;
+        }, orders.approvedOrderText);
+      }
     );
 
     server.registerTool(
@@ -743,6 +752,7 @@ function withMcpCors(response: Response): Response {
 // The runtime finds Durable Object classes among the entry file's exports.
 export { PasswordHasher } from "./auth/password-hasher";
 export { UserState } from "./state/user-state";
+export { DeliveryReminder } from "./reminders/workflow";
 
 export default {
   async fetch(request: Request): Promise<Response> {

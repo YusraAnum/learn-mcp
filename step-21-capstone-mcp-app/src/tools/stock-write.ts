@@ -1,17 +1,18 @@
 // How the stock, the catalog and the orders are changed: one write at a time,
 // after the user's yes where there is something to lose.
-import { forTenant, type Db } from "../db";
+import { forTenant, type Db, type TenantRoute } from "../db";
 import type { Question } from "../security/question";
 import type { TenantContext } from "../tenant/context";
-import { refreshAlerts } from "./alert-rules";
+import { type Actor, type Raised, refreshAlerts } from "./alert-rules";
 import { ToolInputError } from "./errors";
 
 /** One write for one company at a time, until this transaction ends. Afterwards the alerts fit the new figures. */
-export function writeStock<T>(tenant: TenantContext, work: (db: Db) => Promise<T>): Promise<T> {
+export function writeStock<T>(tenant: TenantRoute & Actor, work: (db: Db, refresh: () => Promise<Raised[]>) => Promise<T>): Promise<T> {
   return forTenant(tenant, async (db) => {
     await db.query("SELECT pg_advisory_xact_lock(hashtextextended('stock:' || $1, 0))", [tenant.orgId]);
-    const result = await work(db);
-    await refreshAlerts(db, tenant);
+    const refresh = () => refreshAlerts(db, tenant);
+    const result = await work(db, refresh);
+    await refresh();
     return result;
   }, { write: true });
 }

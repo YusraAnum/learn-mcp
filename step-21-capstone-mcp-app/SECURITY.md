@@ -1,6 +1,6 @@
 # Security: moiz-stockroom-inventory (step 21)
 
-This covers what exists today: sign-in, people, roles, stock, suppliers and orders, the four screens, confirmations and the audit log. The inbox of alerts is included. The delivery reminder and the events add to it when they are built.
+This covers what exists today: sign-in, people, roles, stock, suppliers and orders, the four screens, confirmations and the audit log. The inbox of alerts is included. So is the delivery reminder, a Workflow that acts for the shop and not for a person: it reads one order and refreshes the alerts of its own company, sends nothing, and is `system` in the audit log. The events add to it when they are built.
 
 ## What we protect
 
