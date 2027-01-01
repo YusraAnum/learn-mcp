@@ -1,0 +1,44 @@
+// The screens this server can show in the chat (MCP Apps). Each is one HTML file
+// built from widgets/ by npm run build:widgets, served as a ui:// resource. A
+// tool names the resource in _meta.ui.resourceUri; the host (Claude, ChatGPT)
+// reads it, shows it in a sandboxed frame and passes in the tool's result.
+//
+// The files are the same for every company and hold no data. Data reaches a
+// screen only as the result of a tool call, which is scoped to the caller.
+import { registerAppResource, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
+import type { McpServer } from "@modelcontextprotocol/server";
+
+interface ScreenFile {
+  name: string;
+  /**
+   * ui://stockroom/<name>-v1.html. Hosts keep a copy of a screen by its address:
+   * raise the version when a screen changes after a deploy.
+   */
+  uri: string;
+  /** When this screen fits, and when another one does. */
+  description: string;
+  html: string;
+}
+
+// Empty for now: the stock table, reorder form, order card and dashboard come
+// next, built from the parts in widgets/library/. Each also needs its name in
+// WIDGETS in scripts/build-widgets.ts.
+const SCREENS: ScreenFile[] = [];
+
+/** Registers every screen, on each request, like the tools. */
+export function registerWidgets(server: McpServer): void {
+  for (const { name, uri, description, html } of SCREENS) {
+    registerAppResource(server, name, uri, { description }, async () => ({
+      contents: [
+        {
+          uri,
+          mimeType: RESOURCE_MIME_TYPE,
+          text: html,
+          // No csp entry: a screen loads nothing and calls no address, so the
+          // host's default (block everything outside) is what we want.
+          _meta: { ui: { prefersBorder: true } },
+        },
+      ],
+    }));
+  }
+}
