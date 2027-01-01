@@ -10,7 +10,7 @@
 - Extras decided: alerts (Events) and waiting for the supplier (Workflows). The order draft was dropped
 - Decided: follow the bootcamp closely, Web Push only after the demo. The learner agreed to the full design in `NOTES.md`
 - Open question to ask: what to do about prices (price list, estimated profit, or later)
-- Next: Claude is connected and the learner's test company has sample data. The dashboard works in Claude. Still to look at there: the stock table, the reorder form, and the order card with Approve (order 3). Then prompt 6. The connected `stockroom-inventory` server is someone else's: don't use it or look at it
+- Next: Claude is connected and the learner's test company has sample data. All four screens work in Claude, and a second approval is refused. Not tried live: saving from the form, the helper's account, a phone, ChatGPT. Prompt 6 has three parts: the inbox of alerts is built and tested (decision 21, migration 0009), but the migration isn't on Neon yet and it isn't deployed. Apply the migration before the deploy. Then the Workflow for late deliveries, then the events. The connected `stockroom-inventory` server is someone else's: don't use it or look at it
 - Events and the Workflow return from step 20 with prompt 6
 - Check again: the limit is checked by the server, not by ChatGPT or Claude; a "call" is a tool call, not a phone call
 - Still to do by the learner: tags `step-04-done` and `step-08-done` are missing (the work is there); defence videos for steps 4, 8, 10, 15 and 18; the submission form

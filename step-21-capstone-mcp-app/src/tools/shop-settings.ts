@@ -6,7 +6,8 @@ import { confirmationToken } from "../security/question";
 import { DATA_NOTICE, quoted } from "../security/text";
 import type { TenantContext } from "../tenant/context";
 import { requireAdmin } from "./errors";
-import { type Change, dayCount, nameReader } from "./stock-store";
+import { dayCount, nameReader } from "./stock-store";
+import { type Change } from "./stock-write";
 
 /** For a shop that hasn't chosen its own number yet. */
 export const DEFAULT_BUFFER_DAYS = 3;

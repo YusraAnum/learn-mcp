@@ -9,7 +9,8 @@ import type { TenantContext } from "../tenant/context";
 import { requireAdmin, ToolInputError } from "./errors";
 import { ORDER_STATUSES, type OrderCard, type OrderList, type PurchaseOrder } from "./purchase-orders-output";
 import { readDailySales } from "./reorder-form";
-import { amount, type Change, findProducts, findSupplier, items, nameReader, nextNumber, num, supplierName, today, writeStock } from "./stock-store";
+import { amount, findProducts, findSupplier, items, nameReader, nextNumber, num, supplierName, today } from "./stock-store";
+import { type Change, writeStock } from "./stock-write";
 
 const ORDERS = `
   SELECT o.order_number AS "order", s.name AS supplier, s.phone, o.status, o.ordered_on::text AS "orderedOn", o.expected_on::text AS "expectedOn",

@@ -1,6 +1,6 @@
 # Security: moiz-stockroom-inventory (step 21)
 
-This covers what exists today: sign-in, people, roles, stock, suppliers and orders, the four screens, confirmations and the audit log. Alerts and the delivery reminder add to it when they are built.
+This covers what exists today: sign-in, people, roles, stock, suppliers and orders, the four screens, confirmations and the audit log. The inbox of alerts is included. The delivery reminder and the events add to it when they are built.
 
 ## What we protect
 
@@ -78,6 +78,8 @@ The user's token goes no further than this check. Neon is reached with the serve
 ## Confirmations
 
 These ask first: `invite_member`, `remove_member`, `record_daily_sales`, `receive_goods`, `decide_stock_request`, `approve_purchase_order`, `cancel_order_remainder`, `set_reorder_level`, `set_buffer_days`, and `save_product` and `save_supplier` when they change something that exists.
+
+`mark_alerts_read` doesn't ask, because nothing is lost by it: only a manager can use it, a read alert stays in the list, and a low product still shows as low everywhere else.
 
 These don't: `request_stock_adjustment` and `create_purchase_order`, because a manager decides on them anyway, and adding a new product or supplier, because nothing is replaced.
 

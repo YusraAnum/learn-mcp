@@ -48,6 +48,7 @@ export async function insertStock(client: Client, orgId: string, name: string): 
   await client.query("INSERT INTO stock_movements (org_id, product_id, kind, quantity, happened_on, reason, entered_by) VALUES ($1, $2, 'received', 10, '2026-12-01', $3, 'someone')", [orgId, product, `${name} reason`]);
   await client.query("INSERT INTO reorder_changes (org_id, product_id, reorder_level, delivery_days, changed_by) VALUES ($1, $2, 45, 2, 'someone')", [orgId, product]);
   await client.query("INSERT INTO buffer_changes (org_id, buffer_days, changed_by) VALUES ($1, 4, 'someone')", [orgId]);
+  await client.query("INSERT INTO alerts (org_id, alert_number, kind, product_id) VALUES ($1, 1, 'stock_low', $2)", [orgId, product]);
 }
 
 /** A second person in `boss`'s company, connected to it. */

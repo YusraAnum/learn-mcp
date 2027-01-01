@@ -45,6 +45,7 @@ describe("the text reaches the model as data", () => {
     ["list_stock_requests", {}],
     ["list_suppliers", {}],
     ["get_shop_settings", {}],
+    ["list_alerts", {}],
     ["list_purchase_orders", {}],
     ["show_week_dashboard", {}],
     ["get_purchase_order", { order: 1 }],

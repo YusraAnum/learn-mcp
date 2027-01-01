@@ -30,6 +30,7 @@ export const TOOL_SCOPES: Record<string, string> = {
   list_suppliers: READ,
   get_reorder_settings: READ,
   get_shop_settings: READ,
+  list_alerts: READ,
   list_purchase_orders: READ,
   get_purchase_order: READ,
   show_week_dashboard: READ,
@@ -45,6 +46,7 @@ export const TOOL_SCOPES: Record<string, string> = {
   cancel_order_remainder: ADMIN,
   set_reorder_level: ADMIN,
   set_buffer_days: ADMIN,
+  mark_alerts_read: ADMIN,
   save_product: ADMIN,
   save_supplier: ADMIN,
 };

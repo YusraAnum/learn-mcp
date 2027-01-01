@@ -15,7 +15,19 @@ Live `/mcp` URL: https://learn-mcp-step-21.learn-mcp-4.workers.dev/mcp
 - **Roles:** the shop's manager is `admin` and staff are `member`, the two roles the sign-in database already has.
 - **Events and the Workflow come back with the two extras (prompt 6),** taken from step 20 and adapted to stock, so no unused code waits here until then.
 - **Resources:** a new D1 database, `learn-mcp-step-21-auth`, for sign-in. A new Neon project, `moiz-stockroom-inventory` (Ohio, Postgres 18), for the shop's data, with all eight migrations applied and no problem found by the role check. The Worker reaches it through its own Hyperdrive config, `learn-mcp-step-21`, with query caching off. First deployed on 1 January 2027. Nothing is shared with step 20, which stays as it was.
-- **Checks:** 275 tests pass, and the typecheck, build and architecture check pass.
+- **1 January 2027, the first test in Claude (web), by Yusra, with made-up goods in a test company.** What happened:
+
+   | Said or done | Result |
+   | --- | --- |
+   | "How was the shop this week?" | The dashboard opened with its four parts. Claude advised reordering sugar and oil that order 3 already held: fixed the same day (decision 20) |
+   | "What should I order today?" after the fix | The stock table opened, each product with its open order. Claude: "You don't need any new orders today", approve order 3 first |
+   | "Show order 3, I want to approve it", then one tap on Approve | The card asked again, with the supplier and both quantities. The record still said "waiting" |
+   | Confirm approval | Approved. The history shows who and when |
+   | "Approve order 3" again | Refused, one approval in the history |
+   | "I want to order sugar" | The form suggested 31: 14.3 a day × 5 days = 71.5, minus 41.4 left when the goods arrive (10 + 60 − 28.6) |
+
+   Not tried there yet: saving an order from the form, the helper's account, a phone, and ChatGPT.
+- **Checks:** 287 tests pass, and the typecheck, build and architecture check pass.
 
 ## Design decisions
 
@@ -73,6 +85,10 @@ How the code does decision 19: the buffer is one number for the whole shop, set 
 
 How the code does decision 20: the text that the model read said only "1 waits for approval", without the goods. Now every stock line carries `openOrders`, the goods still to come with their order number. `get_stock_level`, `get_low_stock_products`, `show_week_dashboard` and `open_reorder_form` all say it, and the stock table and the dashboard show it beside the product. Known limit: the words guide the model and can't force it. The manager's approval stays the real control.
 
+21. **One alert, until the stock was refilled.** Yusra's rule, 1 January 2027. An alert is made when the stock first comes to the reorder level or below. It isn't repeated while the product stays low. A new one comes only after the stock was refilled and ran low again. If the last alert is still unread by then, that same alert is used again instead of a second one. Example, with a level of 45: Monday 45, an alert. Tuesday 31 and Wednesday 17, nothing new. Thursday refilled to 80, so the cycle starts again. The next time it is 45, a new alert. So Moiz isn't told the same thing again and again, and no new shortage is missed.
+
+How the code does decision 21: migration 0009 makes the table `alerts`. At the end of every change to the stock, the catalog or an order, in the same transaction, the server compares what needs attention with the alerts that are open (`src/tools/alert-rules.ts`), so no tool can forget it. Two unique indexes keep the rule in the database as well. The same rule covers orders and stock requests that wait for the manager, and late orders. `list_alerts` shows what is unread, and the reply to the day's sales ends with it. Chosen by Claude, to be agreed: only the manager can mark an alert as read (`mark_alerts_read`), and only by saying so, because showing a list doesn't prove that anybody read it. An order or a request that the manager decided counts as read. A product that never had stock makes no alert. Known limit for now: a late order is noticed at the next change, such as the evening's sales. The Workflow will notice it on the day.
+
 Still the same for every shop: "today" is the day in Pakistan.
 
 How the code does decision 17: one read-only tool, `show_week_dashboard`. Added by Claude, to be agreed: the week is today and the 6 days before it, compared with the 7 days before those. There is no total over all products, because packets, bottles and kilos don't add up. Each product also shows for about how many days its stock lasts. If sales were recorded on fewer than 7 days, the screen says so, because the figures may then be too low. An order is late from the day after its expected date. Damaged goods count when Moiz has approved them; before that they stand under "waiting". Only low stock and late orders are red, so that they stand out. Returns and count differences aren't in the "damaged" figure; `list_stock_history` shows them.
@@ -104,6 +120,7 @@ Every table below also has `org_id`, and it is part of every key.
 - `products`: name, unit, reorder level, delivery days, usual supplier. No stock number: that is the total of `stock_movements`.
 - `reorder_changes`: one line per change of a product's reorder level or delivery days, with who and when (decision 18).
 - `buffer_changes`: one line per change of the shop's safety buffer, with who and when. The newest is in use (decision 19).
+- `alerts`: one line per alert, about one product, order or request, with when it started, when it ended, and who read it and when (decision 21).
 - `stock_movements`: the dated entries from decisions 1, 2 and 5.
 - `suppliers`: name, phone number.
 - `purchase_orders`: one line per order, with the supplier, the dates, who wrote it, who decided, and its status (waiting, approved, rejected, partially received, received, closed).
@@ -134,6 +151,7 @@ Added by Claude from decision 7, to be agreed:
 | Change a reorder level or delivery time (decision 18) | `set_reorder_level` | Manager |
 | See them, and who changed them | `get_reorder_settings` | Staff, manager |
 | Change the safety buffer, or see it (decision 19) | `set_buffer_days`, `get_shop_settings` | Manager changes, staff see |
+| "Anything new?", and mark it as seen (decision 21) | `list_alerts`, `mark_alerts_read` | Everyone sees, manager marks |
 | Add or change a product or a supplier | `save_product`, `save_supplier` | Manager |
 | "Why is there less sugar?" (Q14, Q16) | `list_stock_history` | Staff, manager |
 | "What waits for my approval?" | `list_stock_requests`, `list_purchase_orders` | Staff, manager |

@@ -96,6 +96,7 @@ const readCalls: [string, Record<string, unknown>][] = [
   ["list_stock_requests", {}],
   ["list_suppliers", {}],
   ["get_shop_settings", {}],
+  ["list_alerts", { includeRead: true }],
   ["list_purchase_orders", {}],
   ["show_week_dashboard", {}],
   ["get_purchase_order", { order: 1 }],
@@ -118,6 +119,7 @@ const writeCalls: [string, Record<string, unknown>][] = [
   ["approve_purchase_order", { order: 2, decision: "approve" }],
   ["cancel_order_remainder", { order: 2 }],
   ["decide_stock_request", { request: 2, decision: "approve" }],
+  ["mark_alerts_read", { alerts: [2] }],
 ];
 
 describe("2. every tool, both ways", () => {
@@ -144,7 +146,7 @@ describe("2. every tool, both ways", () => {
       for (const secret of ["alice_marker", alice.orgId, alice.userId, alice.email]) expect(text, tool).not.toContain(secret);
     }
     expect(JSON.stringify(await callTool(bob, "list_audit_log", { limit: 100 }))).toContain(MARKER);
-    for (const tool of ["get_low_stock_products", "list_stock_requests", "list_suppliers", "list_purchase_orders", "show_week_dashboard"]) expect(JSON.stringify(await callTool(bob, tool)), tool).toContain(MARKER);
+    for (const tool of ["get_low_stock_products", "list_stock_requests", "list_suppliers", "list_purchase_orders", "list_alerts", "show_week_dashboard"]) expect(JSON.stringify(await callTool(bob, tool)), tool).toContain(MARKER);
   }, 60_000);
 
   it("an invitation stays in the inviter's company", async () => {
@@ -225,7 +227,7 @@ describe("5. naming or switching to another company", () => {
 describe("6. the stock of two shops in the same tables", () => {
   // Carol's rows sit beside Alice's, and her names and numbers are known.
   let carol: SignedIn;
-  const STOCK_TABLES = ["suppliers", "products", "purchase_orders", "purchase_order_items", "stock_requests", "stock_movements", "reorder_changes", "buffer_changes"];
+  const STOCK_TABLES = ["suppliers", "products", "purchase_orders", "purchase_order_items", "stock_requests", "stock_movements", "reorder_changes", "buffer_changes", "alerts"];
   const everything = async (user: SignedIn) =>
     JSON.stringify(await forTenant(shared(user.orgId), async (db) => {
       const rows = [];
@@ -251,6 +253,7 @@ describe("6. the stock of two shops in the same tables", () => {
     await insertRows(owner, carol.orgId, MARKER).finally(() => owner.end());
     // Order 2 and request 2 exist in Carol's company only.
     await asOwner(carol, "INSERT INTO purchase_orders (org_id, order_number, supplier_id, ordered_on, created_by) SELECT $1, 2, supplier_id, '2026-12-01', 'someone' FROM suppliers WHERE org_id = $1");
+    await asOwner(carol, "INSERT INTO alerts (org_id, alert_number, kind, order_number) VALUES ($1, 2, 'order_waiting', 2)");
     await asOwner(carol, "INSERT INTO stock_requests (org_id, request_number, product_id, kind, quantity, happened_on, reason, requested_by) SELECT $1, 2, product_id, 'damaged', -1, '2026-12-01', 'x', 'someone' FROM products WHERE org_id = $1");
   });
 
@@ -266,10 +269,10 @@ describe("6. the stock of two shops in the same tables", () => {
     const before = [await everything(carol), await everything(alice)];
     for (const [tool, args] of writeCalls) {
       const answer = await callTool(alice, tool, args);
-      const nobody = await callTool(alice, tool, JSON.parse(JSON.stringify(args).replaceAll(MARKER, "nobody").replace(/"(order|request)":2/, '"$1":77')));
+      const nobody = await callTool(alice, tool, JSON.parse(JSON.stringify(args).replaceAll(MARKER, "nobody").replace(/"(order|request)":2/, '"$1":77').replace('"alerts":[2]', '"alerts":[77]')));
       expect(answer.isError, tool).toBe(true);
       expect(answer.content[0].text, tool).toMatch(/Your company has no/);
-      expect(answer.content[0].text.replaceAll(MARKER, "?").replace(/(order|request) 2\b/, "$1 ?"), tool).toBe(nobody.content[0].text.replaceAll("nobody", "?").replace(/(order|request) 77\b/, "$1 ?"));
+      expect(answer.content[0].text.replaceAll(MARKER, "?").replace(/(order|request|alert) 2\b/, "$1 ?"), tool).toBe(nobody.content[0].text.replaceAll("nobody", "?").replace(/(order|request|alert) 77\b/, "$1 ?"));
     }
     expect([await everything(carol), await everything(alice)]).toEqual(before);
   }, 60_000);

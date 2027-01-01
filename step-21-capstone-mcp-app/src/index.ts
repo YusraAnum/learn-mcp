@@ -35,6 +35,7 @@ import {
 } from "./tools/companies";
 import { ORDER_CARD_URI, REORDER_FORM_URI, registerWidgets, STOCK_TABLE_URI, WEEK_URI } from "./widgets";
 import { auditLogInput, auditLogOutput, auditLogText, listAuditLog } from "./tools/audit-log";
+import * as alerts from "./tools/alerts";
 import * as catalog from "./tools/catalog";
 import * as shop from "./tools/shop-settings";
 import * as orders from "./tools/purchase-orders";
@@ -43,8 +44,8 @@ import { openReorderForm, reorderFormInput, reorderFormText } from "./tools/reor
 import * as stock from "./tools/stock";
 import { showWeek, weekInput, weekText } from "./tools/week";
 import { weekOutput } from "./tools/week-output";
-import { entriesOutput, historyOutput, requestListOutput, stockLine, stockListOutput, stockRequest } from "./tools/stock-output";
-import { askThenWrite, type Change } from "./tools/stock-store";
+import { alertList, entriesOutput, historyOutput, requestListOutput, stockLine, stockListOutput, stockRequest } from "./tools/stock-output";
+import { askThenWrite, type Change } from "./tools/stock-write";
 import { ForbiddenError, RateLimitError, requireAdmin, ToolInputError } from "./tools/errors";
 
 // The annotations every read tool shares: they only read, and only this server's database.
@@ -166,7 +167,7 @@ function confirmedWrite<Input extends { confirmationToken?: string }, T extends 
   );
 }
 
-/** confirmedWrite for a change to the stock, the catalog or an order (src/tools/stock-store.ts). */
+/** confirmedWrite for a change to the stock, the catalog or an order (src/tools/stock-write.ts). */
 function confirmedChange<Input extends { confirmationToken?: string }, T extends Record<string, unknown>>(tenant: TenantContext, ctx: ServerContext, tool: string, input: Input, change: Change<Input, T>, text: (result: T) => string) {
   const { question, run } = askThenWrite(change);
   return confirmedWrite(tenant, ctx, tool, input, question, run, text);
@@ -572,6 +573,32 @@ const handler = createMcpHandler(
         annotations: REPLACES,
       },
       async (input, ctx) => confirmedChange(tenant, ctx, "set_buffer_days", input, shop.setBufferDays, shop.bufferDaysText)
+    );
+
+    server.registerTool(
+      "list_alerts",
+      {
+        ...needs("list_alerts"),
+        title: "List Alerts",
+        description: "What is new and the manager hasn't seen yet: products that ran low, late orders, and orders and stock requests that wait for approval. Use for 'anything new?' or 'are there any alerts?'. Looking doesn't mark them as read. For everything that is low, seen or not, use get_low_stock_products.",
+        inputSchema: alerts.alertsInput,
+        outputSchema: alertList,
+        annotations: READ_ONLY,
+      },
+      async (input) => toolResult(tenant, "list_alerts", () => alerts.listAlerts(tenant, input), alerts.alertsText)
+    );
+
+    server.registerTool(
+      "mark_alerts_read",
+      {
+        ...needs("mark_alerts_read"),
+        title: "Mark Alerts Read",
+        description: "Mark alerts as seen by the manager, who alone may do this. Only after the user says that they have seen them ('ok, got it'), never because you showed them. It changes no stock and no order, and the alerts stay in the list with includeRead.",
+        inputSchema: alerts.markReadInput,
+        outputSchema: alerts.markReadOutput,
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      },
+      async (input) => writeResult(tenant, "mark_alerts_read", () => alerts.markRead(tenant, input), alerts.markReadText)
     );
 
     server.registerTool(

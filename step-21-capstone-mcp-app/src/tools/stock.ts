@@ -10,7 +10,10 @@ import type { TenantContext } from "../tenant/context";
 import { requireAdmin, ToolInputError } from "./errors";
 import { readOrder, stillToCome } from "./purchase-orders";
 import type { Entries, History, RequestList, StockLine, StockList, StockRequest } from "./stock-output";
-import { amount, type Change, day, findProducts, items, type Item, nameReader, nextNumber, num, ORDERED_RULE, orderedWords, type Product, productName, quantity, reasonText, STOCK, today, writeStock } from "./stock-store";
+import { readAlerts, refreshAlerts } from "./alert-rules";
+import { alertLines } from "./alerts";
+import { amount, day, findProducts, items, type Item, nameReader, nextNumber, num, ORDERED_RULE, orderedWords, type Product, productName, quantity, reasonText, STOCK, today } from "./stock-store";
+import { type Change, writeStock } from "./stock-write";
 
 // --- get_stock_level, get_low_stock_products -----------------------------------
 
@@ -159,14 +162,19 @@ export const dailySales: Change<DailySales, Entries> = {
     });
     return { summary: `Record these sales for ${date}:\n${lines.join("\n")}\n${NO_UNDO}`, type: "save" };
   },
-  apply: (db, tenant, { sales, date = today() }) => addEntries(db, tenant, "sold", sales, date, null),
+  async apply(db, tenant, { sales, date = today() }) {
+    const saved = await addEntries(db, tenant, "sold", sales, date, null);
+    // The shop records its sales every evening, so that is when the manager sees what is new.
+    await refreshAlerts(db, tenant);
+    return { ...saved, alerts: await readAlerts(db, tenant.orgId, false, 10) };
+  },
 };
 
 export function entriesText(verb: string) {
-  return ({ date, entries, order }: Entries): string => {
+  return ({ date, entries, order, alerts }: Entries): string => {
     const lines = entries.map((e) => `- ${amount(e.quantity, e.unit, e.product)}. Now ${num(e.stockNow)}${e.status === "ok" ? "" : `: ${STATUS_WORDS[e.status]}`}`);
     const count = entries.some((e) => e.status === "count_needed") ? "\nTell the user: where it says COUNT NEEDED, somebody must count the shelf and send the result with request_stock_adjustment, for the manager to approve." : "";
-    return `${verb} on ${date}:\n${lines.join("\n")}${order === null ? "" : order.stillToCome.length === 0 ? `\nOrder ${order.number} is complete.` : `\nOrder ${order.number} is partially received. Still to come: ${order.stillToCome.map((i) => amount(i.quantity, i.unit, i.product)).join(", ")}.`}${count}${DATA_NOTICE}`;
+    return `${verb} on ${date}:\n${lines.join("\n")}${order === null ? "" : order.stillToCome.length === 0 ? `\nOrder ${order.number} is complete.` : `\nOrder ${order.number} is partially received. Still to come: ${order.stillToCome.map((i) => amount(i.quantity, i.unit, i.product)).join(", ")}.`}${count}${alerts === undefined || alerts.alerts.length === 0 ? "" : `\nUnread alerts for the manager:\n${alertLines(alerts)}\nTell the user in a sentence or two. When the manager says that they have seen them, call mark_alerts_read.`}${DATA_NOTICE}`;
   };
 }
 

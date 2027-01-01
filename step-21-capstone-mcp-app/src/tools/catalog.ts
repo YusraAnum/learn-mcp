@@ -8,7 +8,8 @@ import { requireAdmin, ToolInputError } from "./errors";
 import { readDailySales } from "./reorder-form";
 import type { SupplierList } from "./purchase-orders-output";
 import type { StockLine } from "./stock-output";
-import { type Change, dayCount, findProducts, findSupplier, level, nameReader, num, productName, supplierName, today, unitName } from "./stock-store";
+import { dayCount, findProducts, findSupplier, level, nameReader, num, productName, supplierName, today, unitName } from "./stock-store";
+import { type Change } from "./stock-write";
 
 // --- list_suppliers, save_supplier -------------------------------------------
 

@@ -52,6 +52,20 @@ export const historyOutput = z.object({
 });
 export type History = z.infer<typeof historyOutput>;
 
+export const alert = z.object({
+  alert: z.number().int().describe("The alert's number, for mark_alerts_read."),
+  kind: z.enum(["stock_low", "order_waiting", "order_late", "request_waiting"]),
+  at: z.string().describe("When it started, in Pakistan."),
+  open: z.boolean().describe("false: it no longer needs attention, e.g. the stock was refilled."),
+  read: z.boolean().describe("The manager has seen it."),
+  product: stockLine.pick({ product: true, unit: true, stock: true, reorderLevel: true, openOrders: true }).nullable().describe("For stock_low: the stock as it is now."),
+  order: z.object({ order: z.number().int(), supplier: z.string(), phone: z.string().nullable(), expectedOn: z.string().nullable() }).nullable(),
+  request: z.object({ request: z.number().int(), product: z.string(), unit: z.string(), change: z.number(), reason: z.string() }).nullable(),
+});
+export type Alert = z.infer<typeof alert>;
+export const alertList = z.object({ alerts: z.array(alert), more: z.number().int().describe("How many others there are.") });
+export type AlertList = z.infer<typeof alertList>;
+
 export const entriesOutput = z.object({
   date: z.string(),
   entries: z.array(z.object({ product: z.string(), unit: z.string(), quantity: z.number(), stockNow: z.number(), status: z.enum(STOCK_STATUSES) })),
@@ -59,6 +73,7 @@ export const entriesOutput = z.object({
     .object({ number: z.number().int(), status: z.string(), stillToCome: z.array(z.object({ product: z.string(), unit: z.string(), quantity: z.number() })) })
     .nullable()
     .describe("The order these goods belong to, as it is now."),
+  alerts: alertList.optional().describe("After the day's sales: what the manager hasn't seen yet."),
 });
 export type Entries = z.infer<typeof entriesOutput>;
 
