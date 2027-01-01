@@ -33,6 +33,7 @@ A *tenant* is one customer company. One deployment serves them all, and no compa
 | Members and invitations (D1) | `tenant.orgId` in every lookup. D1 has no row-level security, so tests cover each tool |
 | Audit log | `forTenant(company)`. The Worker can only add and read |
 | Rate limit, used confirmations (Durable Objects) | One `UserState` per user per company, named `org:<orgId>:user:<userId>` by one file |
+| Events (`events/poll`) | `forTenant(tenant)`, like a tool. No parameter names a company, and a cursor is a place in the caller's own list |
 | Confirmations | The seal holds the company and the user |
 | Logs | Company ID, request ID, tool, error name and code. No rows, names or emails |
 

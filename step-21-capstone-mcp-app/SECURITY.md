@@ -1,6 +1,6 @@
 # Security: moiz-stockroom-inventory (step 21)
 
-This covers what exists today: sign-in, people, roles, stock, suppliers and orders, the four screens, confirmations and the audit log. The inbox of alerts is included. So is the delivery reminder, a Workflow that acts for the shop and not for a person: it reads one order and refreshes the alerts of its own company, sends nothing, and is `system` in the audit log. The events add to it when they are built.
+This covers what exists today: sign-in, people, roles, stock, suppliers and orders, the four screens, confirmations and the audit log. The inbox of alerts is included. So is the delivery reminder, a Workflow that acts for the shop and not for a person: it reads one order and refreshes the alerts of its own company, sends nothing, and is `system` in the audit log. The events are included too: an AI app asks for the news of its own user's company with that user's sign-in, and the server sends nothing to any other address.
 
 ## What we protect
 
@@ -27,7 +27,7 @@ This covers what exists today: sign-in, people, roles, stock, suppliers and orde
 
 | Entry point | What arrives there |
 | --- | --- |
-| `/mcp` | Tool calls and screens. A bearer token is needed for every request |
+| `/mcp` | Tool calls, screens and events. A bearer token is needed for every request |
 | `/api/auth/*`, `/.well-known/*` | Sign-in, app registration, consent, tokens |
 | `/sign-in`, `/select-company`, `/consent`, `/invitations` | The pages of the sign-in |
 | Tool inputs | Values the model chose, perhaps after reading an attacker's text |
@@ -102,6 +102,7 @@ Inside the seal is one random ID. The user's Durable Object remembers it until i
 | --- | --- | --- |
 | Guessed or copied IDs, such as a place in the audit log | The row must belong to the caller's company. The answer is the same as for an ID that doesn't exist | `tenancy/cross-tenant` |
 | A company name or ID put into the input, or into a token | No tool takes one, and a changed token fails its signature | `tenancy/cross-tenant` (6), `auth`, `node/architecture` |
+| The other company's place (cursor) in `events/poll` | It is only a number in the caller's own list, and the company comes from the token | `events` ("one shop and another") |
 | A yes from an admin of another company | The seal holds the company and the user | `security/confirm` |
 
 ## The audit log

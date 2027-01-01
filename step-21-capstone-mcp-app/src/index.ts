@@ -10,6 +10,7 @@ import { renderAuthPage } from "./auth/pages";
 import { DatabaseUnavailableError, forTenant } from "./db";
 import { ConfirmationNeeded, requireConfirmation } from "./security/confirm";
 import { recordAudit, recordAuditLater, type Outcome } from "./security/audit";
+import { eventHeaderProblem, registerEvents } from "./events";
 import { overRequestLimit, withLimitedBody } from "./security/limits";
 import type { Question } from "./security/question";
 import { READ, scopeFor, SCOPES } from "./security/scopes";
@@ -211,6 +212,9 @@ const handler = createMcpHandler(
         recordAuditLater(tenant, { ...who(tenant), action: tool, outcome: "no_scope" });
       }),
     });
+
+    // New alerts for AI apps that support MCP events (src/events/).
+    registerEvents(server, tenant, (error) => logServerError(tenant, "events", error));
 
     // The screens some tools show with their result (src/widgets.ts).
     registerWidgets(server);
@@ -728,6 +732,8 @@ const protectedMcp = requireMcpAuth(
     if (request instanceof Response) return request;
     const result = await resolveTenant(claims);
     if (!result.ok) return result.response; // 403: valid token, but no longer a member
+    const problem = await eventHeaderProblem(request);
+    if (problem) return problem;
     return handler.fetch(request, { authInfo: toAuthInfo(claims, result.tenant) });
   },
   // stock:read is the least that anything here needs. The 401 names all three, so

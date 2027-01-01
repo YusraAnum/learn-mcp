@@ -33,15 +33,18 @@ const CLEAR = `
     read_at = CASE WHEN a.kind IN ('order_waiting', 'request_waiting') THEN coalesce(a.read_at, now()) ELSE a.read_at END,
     read_by = CASE WHEN a.kind IN ('order_waiting', 'request_waiting') THEN coalesce(a.read_by, $3) ELSE a.read_by END
   WHERE a.org_id = $1 AND a.cleared_at IS NULL AND (NOT ${IS_NOW} OR ${NEXT_TURN})`;
-// 2. It is back before the last alert was read: that one is used again.
+// The last place in the company's list of news, which AI apps read from (src/events/store.ts).
+const LAST_PLACE = "(SELECT coalesce(max(position), 0) FROM alerts WHERE org_id = $1)";
+// 2. It is back before the last alert was read: that one is used again, in a new place.
 const REOPEN = `
-  WITH now_true AS (${NOW})
-  UPDATE alerts a SET cleared_at = NULL, raised_at = now() WHERE a.org_id = $1 AND a.cleared_at IS NOT NULL AND a.read_at IS NULL AND ${IS_NOW}`;
+  WITH now_true AS (${NOW}), back AS (
+    SELECT a.alert_number, row_number() OVER (ORDER BY a.alert_number) AS n FROM alerts a WHERE a.org_id = $1 AND a.cleared_at IS NOT NULL AND a.read_at IS NULL AND ${IS_NOW})
+  UPDATE alerts a SET cleared_at = NULL, raised_at = now(), position = ${LAST_PLACE} + back.n FROM back WHERE a.org_id = $1 AND a.alert_number = back.alert_number`;
 // 3. Everything else that is new gets an alert. An open one, read or not, means it isn't new.
 const RAISE = `
   WITH now_true AS (${NOW})
-  INSERT INTO alerts (org_id, alert_number, kind, product_id, order_number, request_number)
-  SELECT $1, (SELECT coalesce(max(alert_number), 0) FROM alerts WHERE org_id = $1) + row_number() OVER (ORDER BY n.kind, n.subject), n.kind,
+  INSERT INTO alerts (org_id, alert_number, position, kind, product_id, order_number, request_number)
+  SELECT $1, (SELECT coalesce(max(alert_number), 0) FROM alerts WHERE org_id = $1) + row_number() OVER (ORDER BY n.kind, n.subject), ${LAST_PLACE} + row_number() OVER (ORDER BY n.kind, n.subject), n.kind,
          CASE WHEN n.kind = 'stock_low' THEN n.subject END, CASE WHEN n.kind IN ('order_waiting', 'order_late') THEN n.subject END, CASE WHEN n.kind = 'request_waiting' THEN n.subject END
   FROM now_true n
   WHERE NOT EXISTS (SELECT 1 FROM alerts a WHERE a.org_id = $1 AND a.cleared_at IS NULL AND a.kind = n.kind AND ${SUBJECT} = n.subject)
