@@ -41,8 +41,9 @@ function stock({ show, search, after }: Record<string, unknown>): StockList {
 function form(): ReorderForm {
   const none = wanted === "empty";
   return {
-    product: "Sugar 1 kg", unit: "packets", stock: 16, reorderLevel: 45, dailySales: none ? null : 15, onOrder: 0, days: 3, suggested: none ? null : 29,
-    why: none ? "No suggestion: no sales of this product are recorded yet." : "Suggested for 3 days of stock: 15 × 3 − 16 in stock.",
+    product: "Sugar 1 kg", unit: "packets", stock: 16, reorderLevel: 45, dailySales: none ? null : 15, onOrder: 0, deliveryDays: none ? null : 2, safetyStock: none ? null : 15, days: 3, suggested: none ? null : 60,
+    why: none ? "No suggestion: no sales of this product are recorded yet." : "3 days of sales (45) + safety stock (15) − 0 left when the goods arrive.",
+    warning: none ? null : "This may run out before the delivery: about 14 packets of sales could be missed.",
     supplier: none ? null : "Sample Grocery Traders", suppliers: ["Sample Dairy", "Sample Grocery Traders", "<b>Snacks</b>"],
   };
 }

@@ -32,9 +32,12 @@ export const reorderFormOutput = z.object({
   reorderLevel: z.number(),
   dailySales: z.number().nullable().describe("The average of the last days with recorded sales. null: none recorded."),
   onOrder: z.number().describe("Ordered or waiting for approval, and not here yet."),
-  days: z.number().int().describe("How many days the suggestion is for."),
+  deliveryDays: z.number().int().nullable().describe("How long the supplier takes. null: not set yet."),
+  safetyStock: z.number().nullable(),
+  days: z.number().int().describe("How many days the stock should last after the delivery."),
   suggested: z.number().nullable().describe("null: nothing to suggest. why says the reason."),
   why: z.string(),
+  warning: z.string().nullable().describe("Set when the stock may run out before the goods arrive. Tell the user."),
   supplier: z.string().nullable().describe("The usual one."),
   suppliers: z.array(z.string()),
 });

@@ -58,8 +58,11 @@ export function ReorderForm() {
         <dt>Available</dt><dd>{quantity(data.stock)} {data.unit}</dd>
         <dt>Reorder level</dt><dd>{quantity(data.reorderLevel)} {data.unit}</dd>
         <dt>Daily sales</dt><dd>{data.dailySales === null ? "not known yet" : `${quantity(data.dailySales)} ${data.unit}`}</dd>
+        <dt>Delivery takes</dt><dd>{data.deliveryDays === null ? "not set yet" : `${data.deliveryDays} ${data.deliveryDays === 1 ? "day" : "days"}`}</dd>
+        {data.safetyStock !== null && <><dt>Safety stock</dt><dd>{quantity(data.safetyStock)} {data.unit}</dd></>}
         {data.onOrder > 0 && <><dt>Already ordered</dt><dd>{quantity(data.onOrder)} {data.unit}</dd></>}
       </dl>
+      {data.warning && <p className="warning">{data.warning}</p>}
       <div className="amount">
         <Field title={`Quantity (${data.unit})`} type="number" inputMode="decimal" min="0" step="any" value={text} disabled={saving} onChange={(event) => setTyped(event.target.value)} />
       </div>

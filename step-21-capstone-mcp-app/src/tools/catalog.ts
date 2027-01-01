@@ -104,7 +104,7 @@ export const setReorderLevel: Change<ReorderLevel, z.infer<typeof reorderLevelOu
   },
   async apply(db, tenant, input) {
     const [p] = await findProducts(db, tenant.orgId, [input.product]);
-    await db.query("UPDATE products SET reorder_level = $3 WHERE org_id = $1 AND product_id = $2", [tenant.orgId, p.id, calculate(input)]);
+    await db.query("UPDATE products SET reorder_level = $3, delivery_days = $4, safety_stock = $5 WHERE org_id = $1 AND product_id = $2", [tenant.orgId, p.id, calculate(input), input.deliveryDays, input.safetyStock]);
     return { product: p.product, unit: p.unit, reorderLevel: calculate(input), calculation: calculation(input) };
   },
 };

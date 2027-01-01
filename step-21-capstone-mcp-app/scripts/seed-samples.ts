@@ -78,7 +78,7 @@ export async function seedShop(client: Client, orgId: string, shop: Shop): Promi
     for (const [name, phone] of Object.entries(shop.suppliers)) await client.query("INSERT INTO suppliers (org_id, name, phone) VALUES ($1, $2, $3)", [orgId, name, phone]);
     for (const p of shop.products) {
       await client.query(
-        "INSERT INTO products (org_id, name, unit, reorder_level, supplier_id) SELECT $1, $2, $3, $4, supplier_id FROM suppliers WHERE org_id = $1 AND name = $5",
+        "INSERT INTO products (org_id, name, unit, reorder_level, delivery_days, safety_stock, supplier_id) SELECT $1, $2, $3, $4, 2, round($4::numeric / 3), supplier_id FROM suppliers WHERE org_id = $1 AND name = $5",
         [orgId, p.name, p.unit, p.reorderLevel, p.supplier],
       );
       const entry = (kind: string, quantity: number, daysAgo: number, reason: string | null) =>

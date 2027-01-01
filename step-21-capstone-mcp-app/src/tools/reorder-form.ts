@@ -36,15 +36,35 @@ const ON_ORDER = `
                       WHERE m.org_id = i.org_id AND m.order_number = i.order_number AND m.product_id = i.product_id) came
   WHERE i.org_id = $1 AND i.product_id = $2 AND o.status IN ('waiting', 'approved', 'partially_received')`;
 
+interface Situation {
+  dailySales: number;
+  /** How long the new stock should last. */
+  days: number;
+  stock: number;
+  onOrder: number;
+  deliveryDays: number;
+  safetyStock: number;
+}
+const round = (n: number) => Math.round(n * 1000) / 1000;
+
 /**
- * NOTES.md, decision 14: what the target needs, minus what is there and what is
- * already ordered. The only place with this sum. Stock below zero counts as
- * none: nobody knows the real number until the shelf is counted.
+ * NOTES.md, decision 15: the sales of the wanted days and the safety stock,
+ * minus what will be left when the goods arrive. The only place with this sum.
+ *
+ * What is left is never below zero. A packet that wasn't there wasn't sold, so
+ * it doesn't have to be bought again. The same for a record below zero: nobody
+ * knows the real number until the shelf is counted.
  */
-export function suggest({ dailySales, days, stock, onOrder }: { dailySales: number | null; days: number; stock: number; onOrder: number }): number | null {
-  if (dailySales === null) return null;
-  const missing = Math.ceil(Math.round((dailySales * days - Math.max(stock, 0) - onOrder) * 1000) / 1000);
-  return missing > 0 ? missing : null;
+export function suggest({ dailySales, days, stock, onOrder, deliveryDays, safetyStock }: Situation) {
+  const sold = dailySales * deliveryDays;
+  const left = round(Math.max(Math.max(stock, 0) + onOrder - sold, 0));
+  const wanted = Math.ceil(round(dailySales * days + safetyStock - left));
+  return {
+    suggested: wanted > 0 ? wanted : null,
+    left,
+    // From the shelf alone: what is on order may come too late.
+    missed: Math.ceil(round(Math.max(sold - Math.max(stock, 0), 0))),
+  };
 }
 
 export async function openReorderForm(tenant: TenantContext, { product, days }: z.infer<typeof reorderFormInput>): Promise<ReorderForm> {
@@ -53,18 +73,25 @@ export async function openReorderForm(tenant: TenantContext, { product, days }: 
     const [p] = await findProducts(db, orgId, [product]);
     const [{ dailySales }] = await db.query<{ dailySales: number | null }>(DAILY_SALES, [orgId, p.id, today()]);
     const [{ onOrder }] = await db.query<{ onOrder: number }>(ON_ORDER, [orgId, p.id]);
+    const [{ deliveryDays, safetyStock }] = await db.query<{ deliveryDays: number | null; safetyStock: number | null }>(
+      'SELECT delivery_days AS "deliveryDays", safety_stock::float8 AS "safetyStock" FROM products WHERE org_id = $1 AND product_id = $2', [orgId, p.id]);
     const suppliers = (await db.query<{ name: string }>("SELECT name FROM suppliers WHERE org_id = $1 ORDER BY lower(name) LIMIT 200", [orgId])).map((s) => s.name);
-    const suggested = suggest({ dailySales, days, stock: p.stock, onOrder });
-    const count = p.stock < 0 ? " The record is below zero, so count the shelf first." : "";
-    const why =
-      dailySales === null ? "No suggestion: no sales of this product are recorded yet."
-      : suggested === null ? `No suggestion: what is there and already ordered lasts ${days} days.`
-      : `Suggested for ${days} days of stock: ${num(dailySales)} × ${days} − ${num(Math.max(p.stock, 0))} in stock${onOrder > 0 ? ` − ${num(onOrder)} already ordered` : ""}.`;
-    return { product: p.product, unit: p.unit, stock: p.stock, reorderLevel: p.reorderLevel, dailySales, onOrder, days, suggested, why: why + count, supplier: p.supplier, suppliers };
+
+    const sum = dailySales === null ? null : suggest({ dailySales, days, stock: p.stock, onOrder, deliveryDays: deliveryDays ?? 0, safetyStock: safetyStock ?? 0 });
+    const why = [
+      sum === null ? "No suggestion: no sales of this product are recorded yet."
+      : sum.suggested === null ? `No suggestion: there is enough for ${days} days after a delivery.`
+      : `${days} days of sales (${num(dailySales! * days)})${safetyStock ? ` + safety stock (${num(safetyStock)})` : ""} − ${num(sum.left)} left when the goods arrive.`,
+      ...(deliveryDays === null ? ["The delivery time isn't set, so it isn't counted: a manager can set it with the reorder level."] : []),
+      ...(p.stock < 0 ? ["The record is below zero, so count the shelf first."] : []),
+    ].join(" ");
+    const warning = sum === null || sum.missed === 0 ? null
+      : `This may run out before the delivery: about ${num(sum.missed)} ${p.unit} of sales could be missed${onOrder > 0 ? ", unless the goods already ordered come first" : ""}.`;
+    return { product: p.product, unit: p.unit, stock: p.stock, reorderLevel: p.reorderLevel, dailySales, onOrder, deliveryDays, safetyStock, days, suggested: sum?.suggested ?? null, why, warning, supplier: p.supplier, suppliers };
   });
 }
 
 export function reorderFormText(f: ReorderForm): string {
   const suggestion = f.suggested === null ? "" : ` Suggested order: ${amount(f.suggested, f.unit, f.product)}.`;
-  return `An order form for ${quoted(f.product)}. The record shows ${num(f.stock)}, and the reorder level is ${num(f.reorderLevel)}.${suggestion} ${f.why} Usual supplier: ${f.supplier === null ? "none" : quoted(f.supplier)}. Nothing is saved yet: the user saves on the form, or tells you the quantity and supplier for create_purchase_order.${DATA_NOTICE}`;
+  return `An order form for ${quoted(f.product)}. The record shows ${num(f.stock)}, and the reorder level is ${num(f.reorderLevel)}.${suggestion} ${f.why}${f.warning === null ? "" : ` ${f.warning}`} Usual supplier: ${f.supplier === null ? "none" : quoted(f.supplier)}. Nothing is saved yet: the user saves on the form, or tells you the quantity and supplier for create_purchase_order.${DATA_NOTICE}`;
 }

@@ -153,43 +153,57 @@ describe("what is running out (decision 4)", () => {
   });
 });
 
-describe("the reorder form (decision 14)", () => {
+describe("the reorder form (decisions 14 and 15)", () => {
+  // Sugar sells 15 a day, its delivery takes 2 days, and its safety stock is 15 (beforeEach).
   const form = async (args: Record<string, unknown> = {}) => ok(helper, "open_reorder_form", { product: "sugar", ...args });
-  /** Sales on the last days with any, and then the shelf is counted. */
-  const history = (sold: number[], stock: number) =>
+  /** Sales on the last days, and then a count that makes the stock what the test needs. */
+  const history = (sold: number[], stock: number, product = "Sugar", before = 10) =>
     forTenant(shared(boss.orgId), async (db) => {
-      const add = "INSERT INTO stock_movements (org_id, product_id, kind, quantity, happened_on, entered_by) SELECT org_id, product_id, $2, $3, $4::date - $5::int, 'x' FROM products WHERE org_id = $1";
-      for (const [i, n] of sold.entries()) await db.query(add, [boss.orgId, "sold", -n, today(), i + 1]);
-      await db.query(add, [boss.orgId, "count_difference", stock - 10 + sold.reduce((a, b) => a + b, 0), today(), 0]);
+      const add = "INSERT INTO stock_movements (org_id, product_id, kind, quantity, happened_on, entered_by) SELECT org_id, product_id, $2, $3, $4::date - $5::int, 'x' FROM products WHERE org_id = $1 AND name = $6";
+      for (const [i, n] of sold.entries()) await db.query(add, [boss.orgId, "sold", -n, today(), i + 1, product]);
+      await db.query(add, [boss.orgId, "count_difference", stock - before + sold.reduce((a, b) => a + b, 0), today(), 0, product]);
     }, { write: true });
 
-  it("suggests 15 × 3 − 16 = 29, and saves nothing", async () => {
+  it("16 left: warns that 14 will be missed, suggests 45 + 15 − 0 = 60, and saves nothing", async () => {
     await history([14, 16, 15], 16);
-    expect(await form()).toMatchObject({ stock: 16, reorderLevel: 45, dailySales: 15, onOrder: 0, days: 3, suggested: 29, supplier: "Grocer", suppliers: ["Grocer"] });
-    expect(await form({ days: 7 })).toMatchObject({ suggested: 89 });
+    const answer = await form();
+    expect(answer).toMatchObject({ stock: 16, dailySales: 15, deliveryDays: 2, safetyStock: 15, days: 3, suggested: 60, supplier: "Grocer" });
+    expect(answer.warning).toMatch(/about 14 packets of sales could be missed\./);
+    expect(await form({ days: 7 })).toMatchObject({ suggested: 120 });
     expect((await ok(boss, "list_purchase_orders")).orders).toEqual([]);
+  });
+
+  it("ordered in time, at the reorder level of 45: 15 are left, so 45 is enough and nothing is missed", async () => {
+    await history([15], 45);
+    expect(await form()).toMatchObject({ suggested: 45, warning: null, why: expect.stringContaining("− 15 left when the goods arrive") });
   });
 
   it("takes off what is already ordered, until the order is closed", async () => {
     await history([15], 16);
     const { order } = await ok(helper, "create_purchase_order", { supplier: "grocer", items: [{ product: "sugar", quantity: 20 }] });
-    expect(await form()).toMatchObject({ onOrder: 20, suggested: 9 });
+    expect(await form()).toMatchObject({ onOrder: 20, suggested: 54, warning: expect.stringMatching(/unless the goods already ordered come first/) });
     await ok(boss, "approve_purchase_order", { order, decision: "approve" });
     await ok(helper, "receive_goods", { order, items: [{ product: "sugar", quantity: 5 }] });
-    expect(await form()).toMatchObject({ stock: 21, onOrder: 15, suggested: 9 });
+    expect(await form()).toMatchObject({ stock: 21, onOrder: 15, suggested: 54 });
     await ok(boss, "cancel_order_remainder", { order });
-    expect(await form()).toMatchObject({ onOrder: 0, suggested: 24 });
+    expect(await form()).toMatchObject({ onOrder: 0, suggested: 60 });
+  });
+
+  it("without a delivery time it counts only the days, 45 − 16 = 29, and says so", async () => {
+    await ok(boss, "save_product", { name: "Flour", unit: "bags" });
+    await history([15], 16, "Flour", 0);
+    expect(await form({ product: "flour" })).toMatchObject({ deliveryDays: null, safetyStock: null, suggested: 29, warning: null, why: expect.stringMatching(/delivery time isn't set/) });
   });
 
   it("suggests nothing without sales, or when there is enough, and says why", async () => {
-    expect(await form()).toMatchObject({ dailySales: null, suggested: null, why: expect.stringMatching(/no sales of this product/) });
-    await history([2], 10);
-    expect(await form()).toMatchObject({ suggested: null, why: expect.stringMatching(/lasts 3 days/) });
+    expect(await form()).toMatchObject({ dailySales: null, suggested: null, warning: null, why: expect.stringMatching(/no sales of this product/) });
+    await history([2], 30);
+    expect(await form()).toMatchObject({ suggested: null, why: expect.stringMatching(/there is enough for 3 days/) });
   });
 
   it("counts stock below zero as none, and says to count first", async () => {
     await history([14], -5);
-    expect(await form()).toMatchObject({ stock: -5, suggested: 42, why: expect.stringMatching(/count the shelf first/) });
+    expect(await form()).toMatchObject({ stock: -5, suggested: 57, why: expect.stringMatching(/count the shelf first/), warning: expect.stringMatching(/about 28 packets/) });
   });
 });
 

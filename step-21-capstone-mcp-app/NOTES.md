@@ -15,7 +15,7 @@ Live `/mcp` URL: not deployed yet
 - **Roles:** the shop's manager is `admin` and staff are `member`, the two roles the sign-in database already has.
 - **Events and the Workflow come back with the two extras (prompt 6),** taken from step 20 and adapted to stock, so no unused code waits here until then.
 - **Resources:** a new D1 database, `learn-mcp-step-21-auth`, for sign-in. A new Neon project, `moiz-stockroom-inventory` (Ohio, Postgres 18), for the shop's data, with all five migrations applied and no problem found by the role check. The Worker reaches it through its own Hyperdrive config, `learn-mcp-step-21`, with query caching off. Not deployed yet. Nothing is shared with step 20, which stays as it was.
-- **Checks:** 248 tests pass, and the typecheck, build and architecture check pass.
+- **Checks:** 250 tests pass, and the typecheck, build and architecture check pass.
 
 ## Design decisions
 
@@ -47,7 +47,10 @@ The decisions are Yusra's, made from the client interview in `CLIENT.md`. Claude
 11. **More sold than the record has: save it, with a warning.** The record shows 10 packets of sugar and the helper reports 15 sold. The app shows the difference and asks the helper to check the entry. After a yes it saves the 15, and the stock becomes -5. Refusing the sale would leave the history wrong, and quietly setting the stock to zero would hide the 5 packets. The product is then marked "count needed", so Moiz sees it. He counts the shelf, and the difference becomes a separate entry. Old entries are never overwritten. (Claude changed one detail: the question comes before the saving, because an entry can't be taken back.)
 12. **An order can arrive in parts.** Received and pending quantities are tracked separately. If 30 packets are ordered and 28 come, 28 are added to the stock and the order becomes "partially received", with 2 still to come. The 2 can be received later on the same order, or Moiz cancels them if the supplier can't bring them. The order is complete only when everything has been received or Moiz has cancelled the rest. Why: Moiz doesn't have to write a new order each time, the whole history of the order stays in one place, and it is clear what the supplier still owes.
 13. **The stock screen is sorted by urgency.** Out of stock comes first, then low stock, then products near their reorder level, then the rest. Every product shows four things: its name, the available quantity, the reorder level and a status. It is made for an Android phone: cards, big numbers, a clear status, a search, and more details only on a tap. Why: Moiz should see at once which product needs action first, without reading the whole list.
-14. **The reorder form suggests a quantity, and Moiz can change it.** The form shows the available stock, the reorder level, the daily sales and a suggested quantity. The final order goes ahead only after Moiz approves it. The reorder level says when to order, not how much. Example: 3 days of stock at 15 a day, with 16 on the shelf, is 15 × 3 − 16 = 29. The 29 is only an example: a real suggestion must also consider the supplier's delivery time, the safety stock and the stock Moiz wants to keep. **Still open:** how the delivery time and the safety stock go into the sum.
+14. **The reorder form suggests a quantity, and Moiz can change it.** The form shows the available stock, the reorder level, the daily sales and a suggested quantity. The final order goes ahead only after Moiz approves it. The reorder level says when to order, not how much. Example: 3 days of stock at 15 a day, with 16 on the shelf, is 15 × 3 − 16 = 29. The 29 is only an example: a real suggestion must also consider the supplier's delivery time, the safety stock and the stock Moiz wants to keep. Decision 15 adds them.
+15. **The suggested quantity counts the delivery time and the safety stock.** The app considers the supplier's delivery time, the average daily sales, the current stock and the safety stock. Filling the stock up to the reorder level is not enough: the app also works out the risk that the stock runs out while Moiz waits for the delivery. Moiz can change the quantity. Example: 16 packets left, 15 sold a day and 2 days of delivery means 30 would sell, so 14 could be missed.
+
+How the code does decision 15: the sales of the wanted days + the safety stock − what is left when the goods arrive. Yusra's first sum was 15 × (2 + 3) − 16 = 59. Claude proposed two changes, to be agreed. The safety stock (15) is added, as the decision says. And what is left is never below 0, because packets that were not there were not sold, so they need not be bought again. That gives 45 + 15 − 0 = 60. The form warns about the 14 in words. `set_reorder_level` now also saves the delivery days and the safety stock (migration 0006). A product without them gets a suggestion for the days alone, and the form says what is missing.
 
 How the code does decision 14: one function, `suggest()` in `src/tools/reorder-form.ts`, holds the sum, so it is easy to change. Added by Claude, to be agreed: the daily sales are the average of the last 7 days on which the shop recorded any sales, goods already ordered (also orders that wait for approval) are taken off, and without recorded sales the quantity stays empty. "Enough for a week" in the chat changes the 3 days.
 
@@ -69,7 +72,7 @@ Made by Claude while building, to be agreed by Yusra:
 
 Every table below also has `org_id`, and it is part of every key.
 
-- `products`: name, unit, reorder level, usual supplier. No stock number: that is the total of `stock_movements`.
+- `products`: name, unit, reorder level, delivery days, safety stock, usual supplier. No stock number: that is the total of `stock_movements`.
 - `stock_movements`: the dated entries from decisions 1, 2 and 5.
 - `suppliers`: name, phone number.
 - `purchase_orders`: one line per order, with the supplier, the dates, who wrote it, who decided, and its status (waiting, approved, rejected, partially received, received, closed).
@@ -109,7 +112,7 @@ Added by Claude from decision 7, to be agreed:
 | --- | --- | --- |
 | "How much sugar is left?" | None, one sentence | The quantity |
 | "What is about to run out?" | Stock table (built) | Product, quantity, reorder level and status, the most urgent first. The status is a word as well as a colour |
-| "I want to order sugar" | Reorder form (built) | Product, stock, reorder level, daily sales, suggested quantity, supplier |
+| "I want to order sugar" | Reorder form (built) | Product, stock, reorder level, daily sales, delivery time, safety stock, a warning if it may run out first, suggested quantity, supplier |
 | "Show order 101, I want to approve it" | Purchase-order card | The order's details, with approve and reject |
 | "How was the shop this week?" | Dashboard | The week's sales in quantities (the app holds no prices), stock that is low, and what waits for approval |
 
