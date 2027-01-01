@@ -9,10 +9,11 @@ Live `/mcp` URL: not deployed yet
 ## Where it stands
 
 - **1 January 2027, a clean base (prompt 3).** The sales code of step 20 is gone: orders, charts, search, skills, imports, reports, tasks, events and billing. What stayed: sign-in, companies and roles, confirmations, the audit log, rate limits, the widget parts and the test setup. Six tools are left: `whoami`, `list_my_companies`, `list_company_members`, `invite_member`, `remove_member`, `list_audit_log`.
+- **1 January 2027, tables and core tools (prompt 4).** Migrations `0004_stock.sql` and `0005_partial_deliveries.sql` make the six tables below, and there are 17 new tools for stock, products, suppliers and orders. Two made-up shops, `sample-kiryana` and `sample-bakery`, are in the Neon project (`npm run db:seed:prod`). Both sell sugar, so a leak between them would show. No number in them is Moiz's.
 - **Roles:** the shop's manager is `admin` and staff are `member`, the two roles the sign-in database already has.
 - **Events and the Workflow come back with the two extras (prompt 6),** taken from step 20 and adapted to stock, so no unused code waits here until then.
-- **Resources:** a new D1 database, `learn-mcp-step-21-auth`, for sign-in. A new Neon project, `moiz-stockroom-inventory` (Ohio, Postgres 18), for the shop's data, with the three migrations applied and no problem found by the role check. The Worker reaches it through its own Hyperdrive config, `learn-mcp-step-21`, with query caching off. Not deployed yet. Nothing is shared with step 20, which stays as it was.
-- **Checks:** 184 tests pass, and the typecheck, build and architecture check pass.
+- **Resources:** a new D1 database, `learn-mcp-step-21-auth`, for sign-in. A new Neon project, `moiz-stockroom-inventory` (Ohio, Postgres 18), for the shop's data, with all five migrations applied and no problem found by the role check. The Worker reaches it through its own Hyperdrive config, `learn-mcp-step-21`, with query caching off. Not deployed yet. Nothing is shared with step 20, which stays as it was.
+- **Checks:** 235 tests pass, and the typecheck, build and architecture check pass.
 
 ## Design decisions
 
@@ -41,20 +42,35 @@ The decisions are Yusra's, made from the client interview in `CLIENT.md`. Claude
 9. **A request waits in its own table, `stock_requests`.** Entries in `stock_movements` never change, so a line there can't go from pending to approved. When the manager approves, a new movement is created. A rejected request stays, with its status, as a record. While one is pending, the app shows it beside the stock (for example "20 ghee, 5 reported damaged").
 10. **A sentence for one fact, a screen for comparing or for details.** "How much sugar is left?" gets one sentence. "What is about to run out?" opens the stock table, with the product, the quantity and the reorder level, and the low ones easy to see.
 
-## Tables (draft)
+11. **More sold than the record has: save it, with a warning.** The record shows 10 packets of sugar and the helper reports 15 sold. The app shows the difference and asks the helper to check the entry. After a yes it saves the 15, and the stock becomes -5. Refusing the sale would leave the history wrong, and quietly setting the stock to zero would hide the 5 packets. The product is then marked "count needed", so Moiz sees it. He counts the shelf, and the difference becomes a separate entry. Old entries are never overwritten. (Claude changed one detail: the question comes before the saving, because an entry can't be taken back.)
+12. **An order can arrive in parts.** Received and pending quantities are tracked separately. If 30 packets are ordered and 28 come, 28 are added to the stock and the order becomes "partially received", with 2 still to come. The 2 can be received later on the same order, or Moiz cancels them if the supplier can't bring them. The order is complete only when everything has been received or Moiz has cancelled the rest. Why: Moiz doesn't have to write a new order each time, the whole history of the order stays in one place, and it is clear what the supplier still owes.
+
+How the code does decision 12: the received quantity isn't stored on the order. It is the total of that order's entries in `stock_movements`, so the order and the stock can't disagree. Pending is ordered minus received. If more comes than was ordered, it is saved as it came, with a warning.
+
+How the code does decision 6: the confirmation is the key. Each yes is sealed for exactly one list of sales and works once, so a repeated request can't count twice. The question is built from the stock as it is now. If a colleague records the same sale in between, the first yes no longer fits and the app asks again.
+
+Made by Claude while building, to be agreed by Yusra:
+
+- **Opening stock** is the first entry of a new product ("count difference", reason "Opening stock").
+- **After an approval,** the entry carries the name of the person who reported the goods. The request keeps the name of the person who approved it.
+- **A rejected order** can't be approved later, and an order can't be edited: reject it and write a new one.
+- **A product can't be renamed or deleted,** because its history hangs on it.
+- **"Today" is the day in Pakistan,** not in UTC.
+
+## Tables
 
 Every table below also has `org_id`, and it is part of every key.
 
-- `products`: name, unit, reorder level. No stock number: that is the total of `stock_movements`.
+- `products`: name, unit, reorder level, usual supplier. No stock number: that is the total of `stock_movements`.
 - `stock_movements`: the dated entries from decisions 1, 2 and 5.
 - `suppliers`: name, phone number.
-- `purchase_orders`: one line per order, with the supplier, the date and the approval status.
+- `purchase_orders`: one line per order, with the supplier, the dates, who wrote it, who decided, and its status (waiting, approved, rejected, partially received, received, closed).
 - `purchase_order_items`: one line per product in an order, with the quantity. One order has many items (one-to-many), so they can't share one row.
 - `stock_requests`: a damaged, expired or count-difference report from staff, with its status, and who decided it and when.
 
 For now a product has one usual supplier, kept in `products`, which fits Q6. If Moiz says that one product can come from several suppliers, this becomes a table of its own.
 
-## Tools (draft)
+## Tools
 
 | What the user says | Tool | Changes data? | `readOnlyHint` |
 | --- | --- | --- | --- |
@@ -64,15 +80,20 @@ For now a product has one usual supplier, kept in `products`, which fits Q6. If 
 | "5 packets of ghee broke" (staff) | `request_stock_adjustment` | Yes, it saves a pending request and no movement | false |
 | "Make an order for 30 sugar for the grocery supplier" | `create_purchase_order` | Yes, it makes a draft order | false |
 
-Proposed by Claude from decision 7, to be agreed:
+Added by Claude from decision 7, to be agreed:
 
 | Job | Tool | Who |
 | --- | --- | --- |
 | Goods arrived | `receive_goods` | Staff, manager |
 | Approve or reject a request | `decide_stock_request` | Manager |
 | Approve an order | `approve_purchase_order` | Manager |
+| Cancel what the supplier can't bring (decision 12) | `cancel_order_remainder` | Manager |
 | Change a reorder level | `set_reorder_level` | Manager |
 | Add or change a product or a supplier | `save_product`, `save_supplier` | Manager |
+| "Why is there less sugar?" (Q14, Q16) | `list_stock_history` | Staff, manager |
+| "What waits for my approval?" | `list_stock_requests`, `list_purchase_orders` | Staff, manager |
+| "What did I order last time?" (Q7) | `list_purchase_orders`, `get_purchase_order` | Staff, manager |
+| "What is the milk supplier's number?" (Q6) | `list_suppliers` | Staff, manager |
 
 ## Screens (draft)
 
@@ -87,7 +108,7 @@ Proposed by Claude from decision 7, to be agreed:
 ## Extras (draft)
 
 1. **Alerts (Events).** Need: Moiz doesn't know beforehand that stock is running out (Q2), and wants to know straight away when sugar, ghee or cooking oil gets low (Q18). A staff request also waits for approval. Support, checked 1 January 2027 in the [official table](https://modelcontextprotocol.io/extensions/client-matrix): none listed for Claude on the web or Claude Desktop, webhook for ChatGPT (in step 15 it couldn't subscribe in my account), and the phone apps aren't listed. Fallback: one tool that lists what is new, for "anything new?". Why a plain list of low products isn't enough: Moiz would have to ask, and wouldn't see what is new since yesterday. Running cost: $0 on Cloudflare's free plan at one shop's size (the events queue and a few database rows).
-2. **Waiting for the supplier (Workflows).** Need: the supplier sometimes says the goods will come tomorrow (Q3), and Moiz has to remember every order (Q6). After approval, the app keeps the expected delivery date, reminds Moiz when a delivery is late, and closes the order when the goods are received. Why a date column alone isn't enough: a date is like a calendar on the wall, so Moiz would have to ask. A Workflow is like an alarm: it wakes up on the day, checks the order and raises a reminder, even if nobody asks. Limit: where the AI app has no events, the reminder is ready but waits until Moiz asks. Running cost: $0 on Cloudflare's free plan at one shop's size (one Workflow run per approved order). To check while building: how long a run may wait on the free plan.
+2. **Waiting for the supplier (Workflows).** Need: the supplier sometimes says the goods will come tomorrow (Q3), and Moiz has to remember every order (Q6). After approval, the app keeps the expected delivery date, reminds Moiz when a delivery is late, and stops when everything has come or the rest is cancelled. Why a date column alone isn't enough: a date is like a calendar on the wall, so Moiz would have to ask. A Workflow is like an alarm: it wakes up on the day, checks the order and raises a reminder, even if nobody asks. Limit: where the AI app has no events, the reminder is ready but waits until Moiz asks. Running cost: $0 on Cloudflare's free plan at one shop's size (one Workflow run per approved order). To check while building: how long a run may wait on the free plan.
 
 How an alert reaches Moiz (Yusra's design: Workflow + notification inbox + Web Push):
 

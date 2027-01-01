@@ -20,6 +20,8 @@
     "db:migrate:all:status:prod": "node --env-file=.env.production scripts/migrate-all.ts --status",
     "db:roles": "node --env-file=.env scripts/role-checks.ts",
     "db:roles:prod": "node --env-file=.env.production scripts/role-checks.ts",
+    "db:seed": "node --env-file=.env scripts/seed-samples.ts",
+    "db:seed:prod": "node --env-file=.env.production scripts/seed-samples.ts",
     "db:connector-password": "node --env-file=.env scripts/connector-password.ts",
     "db:connector-password:prod": "node --env-file=.env.production scripts/connector-password.ts",
     "db:owner-password": "node scripts/owner-password.ts",

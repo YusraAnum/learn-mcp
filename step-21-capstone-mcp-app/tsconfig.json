@@ -12,5 +12,5 @@
     "forceConsistentCasingInFileNames": true,
     "types": ["node"]
   },
-  "include": ["src", "scripts/migrate.ts", "scripts/migrate-all.ts", "scripts/tenant-databases.ts", "scripts/role-checks.ts", "scripts/connector-password.ts", "scripts/setup-hyperdrive.ts", "scripts/mcp-client.ts", "scripts/smoke.ts", "scripts/tenant-check.ts", "environments.ts", "cloudflare.config.ts", "vite.config.ts", ".cloudflare/types"]
+  "include": ["src", "scripts/migrate.ts", "scripts/migrate-all.ts", "scripts/tenant-databases.ts", "scripts/role-checks.ts", "scripts/seed-samples.ts", "scripts/connector-password.ts", "scripts/setup-hyperdrive.ts", "scripts/mcp-client.ts", "scripts/smoke.ts", "scripts/tenant-check.ts", "environments.ts", "cloudflare.config.ts", "vite.config.ts", ".cloudflare/types"]
 }

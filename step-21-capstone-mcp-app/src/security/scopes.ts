@@ -22,6 +22,26 @@ export const TOOL_SCOPES: Record<string, string> = {
   invite_member: ADMIN,
   remove_member: ADMIN,
   list_audit_log: ADMIN,
+
+  get_stock_level: READ,
+  get_low_stock_products: READ,
+  list_stock_history: READ,
+  list_stock_requests: READ,
+  list_suppliers: READ,
+  list_purchase_orders: READ,
+  get_purchase_order: READ,
+
+  record_daily_sales: WRITE,
+  receive_goods: WRITE,
+  request_stock_adjustment: WRITE,
+  create_purchase_order: WRITE,
+
+  decide_stock_request: ADMIN,
+  approve_purchase_order: ADMIN,
+  cancel_order_remainder: ADMIN,
+  set_reorder_level: ADMIN,
+  save_product: ADMIN,
+  save_supplier: ADMIN,
 };
 
 /**

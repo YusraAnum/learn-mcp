@@ -5,9 +5,10 @@
 //
 // All tests that need the dedicated company live in this one file, because
 // the tenants table allows one company per dedicated database.
-import { env } from "cloudflare:test";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { env, runInDurableObject } from "cloudflare:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { forTenant, readPlacement, type Db } from "../../src/db";
+import { userState } from "../../src/state";
 import { MARKER, callTool, dedicated, insertRows, ownerClient, shared } from "../helpers/companies";
 import { postAuth, postMcp, rpc, signUpAndConnect, type SignedIn } from "../helpers/mcp-client";
 
@@ -91,17 +92,39 @@ const readCalls: [string, Record<string, unknown>][] = [
   ["list_company_members", {}],
   ["list_my_companies", {}],
   ["list_audit_log", { limit: 100 }],
+  ["get_low_stock_products", { show: "all" }],
+  ["list_stock_requests", {}],
+  ["list_suppliers", {}],
+  ["list_purchase_orders", {}],
+  ["get_purchase_order", { order: 1 }],
+];
+/** These name a product, so each company asks for its own. */
+const namedCalls = (product: string): [string, Record<string, unknown>][] => [
+  ["get_stock_level", { product }],
+  ["list_stock_history", { product }],
+];
+/** Every write that names something, here something of Bob's. Group 6 tries them as Alice. */
+const writeCalls: [string, Record<string, unknown>][] = [
+  ["record_daily_sales", { sales: [{ product: `${MARKER} product`, quantity: 1 }] }],
+  ["receive_goods", { items: [{ product: `${MARKER} product`, quantity: 1 }] }],
+  ["request_stock_adjustment", { product: `${MARKER} product`, kind: "damaged", quantity: 1, reason: "test" }],
+  ["create_purchase_order", { supplier: `${MARKER} supplier`, items: [{ product: "alice_marker product", quantity: 1 }] }],
+  ["set_reorder_level", { product: `${MARKER} product`, dailySales: 1, deliveryDays: 1, safetyStock: 1 }],
+  ["save_product", { name: "alice_marker product", unit: "packets", supplier: `${MARKER} supplier` }],
+  ["approve_purchase_order", { order: 2, decision: "approve" }],
+  ["cancel_order_remainder", { order: 2 }],
+  ["decide_stock_request", { request: 2, decision: "approve" }],
 ];
 
 describe("2. every tool, both ways", () => {
   it("the calls below cover every tool the server has", async () => {
     const { tools } = await rpc(alice.token, "tools/list");
-    const covered = new Set([...readCalls.map(([name]) => name), "invite_member", "remove_member"]);
+    const covered = new Set([...readCalls.map(([name]) => name), ...namedCalls("").map(([name]) => name), ...writeCalls.map(([name]) => name), "save_supplier", "invite_member", "remove_member"]);
     expect(tools.map((t: { name: string }) => t.name).sort()).toEqual([...covered].sort());
   });
 
   it("shows Alice nothing of Bob's", async () => {
-    for (const [tool, args] of readCalls) {
+    for (const [tool, args] of [...readCalls, ...namedCalls("alice_marker product")]) {
       const result = await callTool(alice, tool, args);
       const text = JSON.stringify(result);
       expect(result.isError, tool).toBeFalsy();
@@ -110,13 +133,14 @@ describe("2. every tool, both ways", () => {
   }, 60_000);
 
   it("shows Bob nothing of Alice's, and does show him his own", async () => {
-    for (const [tool, args] of readCalls) {
+    for (const [tool, args] of [...readCalls, ...namedCalls(`${MARKER} product`)]) {
       const result = await callTool(bob, tool, args);
       const text = JSON.stringify(result);
       expect(result.isError, tool).toBeFalsy();
       for (const secret of ["alice_marker", alice.orgId, alice.userId, alice.email]) expect(text, tool).not.toContain(secret);
     }
     expect(JSON.stringify(await callTool(bob, "list_audit_log", { limit: 100 }))).toContain(MARKER);
+    for (const tool of ["get_low_stock_products", "list_stock_requests", "list_suppliers", "list_purchase_orders"]) expect(JSON.stringify(await callTool(bob, tool)), tool).toContain(MARKER);
   }, 60_000);
 
   it("an invitation stays in the inviter's company", async () => {
@@ -194,7 +218,83 @@ describe("5. naming or switching to another company", () => {
   });
 });
 
-describe("6. after removal", () => {
+describe("6. the stock of two shops in the same tables", () => {
+  // Carol's rows sit beside Alice's, and her names and numbers are known.
+  let carol: SignedIn;
+  const STOCK_TABLES = ["suppliers", "products", "purchase_orders", "purchase_order_items", "stock_requests", "stock_movements"];
+  const everything = async (user: SignedIn) =>
+    JSON.stringify(await forTenant(shared(user.orgId), async (db) => {
+      const rows = [];
+      for (const table of STOCK_TABLES) rows.push(await db.query(`SELECT * FROM ${table} ORDER BY 1, 2, 3`));
+      return rows;
+    }));
+  // Alice makes more than 20 changes a minute here. The limit has its own test.
+  beforeEach(() => runInDurableObject(userState(alice), (_, state) => void state.storage.kv.delete("writes")));
+  const asOwner = async (user: SignedIn, sql: string) => {
+    const owner = await ownerClient();
+    try {
+      await owner.query("BEGIN");
+      await owner.query("SELECT set_config('app.tenant_id', $1, true)", [user.orgId]);
+      await owner.query(sql, [user.orgId]);
+      await owner.query("COMMIT");
+    } finally {
+      await owner.end();
+    }
+  };
+  beforeAll(async () => {
+    carol = await signUpAndConnect();
+    const owner = await ownerClient();
+    await insertRows(owner, carol.orgId, MARKER).finally(() => owner.end());
+    // Order 2 and request 2 exist in Carol's company only.
+    await asOwner(carol, "INSERT INTO purchase_orders (org_id, order_number, supplier_id, ordered_on, created_by) SELECT $1, 2, supplier_id, '2026-12-01', 'someone' FROM suppliers WHERE org_id = $1");
+    await asOwner(carol, "INSERT INTO stock_requests (org_id, request_number, product_id, kind, quantity, happened_on, reason, requested_by) SELECT $1, 2, product_id, 'damaged', -1, '2026-12-01', 'x', 'someone' FROM products WHERE org_id = $1");
+  });
+
+  it("no read shows Alice a word of Carol's", async () => {
+    for (const [tool, args] of [...readCalls, ...namedCalls("alice_marker product")]) {
+      const text = JSON.stringify(await callTool(alice, tool, args));
+      for (const secret of [MARKER, carol.orgId, carol.userId]) expect(text, tool).not.toContain(secret);
+    }
+    expect(JSON.stringify(await callTool(carol, "get_low_stock_products"))).toContain(MARKER); // positive control
+  }, 60_000);
+
+  it("no write reaches Carol's rows, and the answer is the one for a thing that doesn't exist", async () => {
+    const before = [await everything(carol), await everything(alice)];
+    for (const [tool, args] of writeCalls) {
+      const answer = await callTool(alice, tool, args);
+      const nobody = await callTool(alice, tool, JSON.parse(JSON.stringify(args).replaceAll(MARKER, "nobody").replace(/"(order|request)":2/, '"$1":77')));
+      expect(answer.isError, tool).toBe(true);
+      expect(answer.content[0].text, tool).toMatch(/Your company has no/);
+      expect(answer.content[0].text.replaceAll(MARKER, "?").replace(/(order|request) 2\b/, "$1 ?"), tool).toBe(nobody.content[0].text.replaceAll("nobody", "?").replace(/(order|request) 77\b/, "$1 ?"));
+    }
+    expect([await everything(carol), await everything(alice)]).toEqual(before);
+  }, 60_000);
+
+  it("a supplier of the same name is Alice's own new one, and Carol's keeps its number", async () => {
+    const before = await everything(carol);
+    const saved = await callTool(alice, "save_supplier", { name: `${MARKER} supplier`, phone: "0300 9999999" });
+    expect(saved.isError, saved.content[0].text).toBeFalsy();
+    expect(saved.structuredContent.created).toBe(true);
+    expect(await everything(carol)).toBe(before);
+  });
+
+  it("a query without a WHERE still shows only the caller's rows, in every stock table", async () => {
+    for (const table of STOCK_TABLES) {
+      const orgs = await forTenant(shared(alice.orgId), (db) => db.query(`SELECT DISTINCT org_id FROM ${table}`));
+      expect(orgs, table).toEqual([{ org_id: alice.orgId }]);
+    }
+  });
+
+  it("the database refuses a row for Carol's company, and an entry for her product", async () => {
+    const [{ id }] = await forTenant(shared(carol.orgId), (db) => db.query<{ id: string }>("SELECT product_id AS id FROM products"));
+    const insert = "INSERT INTO stock_movements (org_id, product_id, kind, quantity, happened_on, entered_by) VALUES ($1, $2, 'sold', -1, '2026-12-01', 'x')";
+    const as = (org: string) => forTenant(shared(alice.orgId), (db) => db.query(insert, [org, id]), { write: true });
+    await expect(as(carol.orgId)).rejects.toMatchObject({ code: "42501" }); // row-level security
+    await expect(as(alice.orgId)).rejects.toMatchObject({ code: "23503" }); // the company is in the foreign key
+  });
+});
+
+describe("7. after removal", () => {
   const authDb = (env as unknown as { AUTH_DB: D1Database }).AUTH_DB;
   afterAll(() => vi.restoreAllMocks());
 

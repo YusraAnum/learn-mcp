@@ -1,0 +1,242 @@
+// The stock, from the shop's side: what Moiz asked for in the interview
+// (CLIENT.md) and what Yusra decided (NOTES.md, "Design decisions").
+import { runInDurableObject } from "cloudflare:test";
+import { beforeEach, describe, expect, it } from "vitest";
+import { forTenant } from "../src/db";
+import { userState } from "../src/state";
+import { today } from "../src/tools/stock-store";
+import { callOnce, callTool, colleagueOf, shared } from "./helpers/companies";
+import { signUpAndConnect, type SignedIn } from "./helpers/mcp-client";
+
+let boss: SignedIn;
+let helper: SignedIn;
+
+// A new shop for every test: 10 packets of sugar, and a reorder level of 45.
+beforeEach(async () => {
+  boss = await signUpAndConnect(undefined, { name: "Boss" });
+  helper = await colleagueOf(boss, "member");
+  await ok(boss, "save_supplier", { name: "Grocer", phone: "0300 1234567" });
+  await ok(boss, "save_product", { name: "Sugar", unit: "packets", supplier: "grocer", openingStock: 10 });
+  await ok(boss, "set_reorder_level", { product: "sugar", dailySales: 15, deliveryDays: 2, safetyStock: 15 });
+  for (const user of [boss, helper]) await runInDurableObject(userState(user), (_, state) => void state.storage.kv.delete("writes"));
+});
+
+async function ok(user: SignedIn, tool: string, args: Record<string, unknown> = {}) {
+  const answer = await callTool(user, tool, args);
+  expect(answer.isError, answer.content[0].text).toBeFalsy();
+  return answer.structuredContent;
+}
+const question = async (user: SignedIn, tool: string, args: Record<string, unknown>): Promise<{ question: string; token: string }> => (await callOnce(user, tool, args)).structuredContent.confirmation;
+const refusal = async (user: SignedIn, tool: string, args: Record<string, unknown>): Promise<string> => {
+  const answer = await callTool(user, tool, args);
+  expect(answer.isError).toBe(true);
+  return answer.content[0].text;
+};
+const sugar = async () => (await ok(boss, "get_stock_level", { product: "sugar" })) as { stock: number; status: string; pending: number };
+const sales = (quantity: number) => ({ sales: [{ product: "sugar", quantity }] });
+const entries = async () => (await ok(boss, "list_stock_history", { product: "sugar" })).entries as { change: number; kind: string; enteredBy: string; reason: string | null; date: string }[];
+
+describe("more is sold than the record has (decision 11)", () => {
+  it("warns first and saves nothing, then records what really happened and asks for a count", async () => {
+    const asked = await question(helper, "record_daily_sales", sales(15));
+    expect(asked.question).toContain("The record shows only 10, so 5 more were sold than the record can explain. The stock becomes -5");
+    expect((await sugar()).stock).toBe(10);
+
+    const saved = await callOnce(helper, "record_daily_sales", { ...sales(15), confirmationToken: asked.token });
+    expect(saved.content[0].text).toContain("COUNT NEEDED");
+    expect(await sugar()).toMatchObject({ stock: -5, status: "count_needed" });
+  });
+
+  it("the count is a new entry, and the sale stays as it was", async () => {
+    await ok(helper, "record_daily_sales", sales(15));
+    const sent = await ok(helper, "request_stock_adjustment", { product: "sugar", kind: "count_difference", counted: 3, reason: "Counted the shelf" });
+    expect(sent.change).toBe(8);
+    expect(await sugar()).toMatchObject({ stock: -5, pending: 8 }); // nothing yet
+    await ok(boss, "decide_stock_request", { request: sent.request, decision: "approve" });
+    expect(await sugar()).toMatchObject({ stock: 3, pending: 0, status: "low" });
+    expect((await entries()).map((e) => [e.kind, e.change])).toEqual([["count_difference", 8], ["sold", -15], ["count_difference", 10]]);
+  });
+});
+
+describe("the history can't be rewritten (decision 1)", () => {
+  it("not even by SQL from the server", async () => {
+    for (const sql of ["UPDATE stock_movements SET quantity = 1", "DELETE FROM stock_movements", "TRUNCATE stock_movements", "DELETE FROM stock_requests", "DELETE FROM purchase_orders", "UPDATE stock_requests SET quantity = -1"]) {
+      await expect(forTenant(shared(boss.orgId), (db) => db.query(sql), { write: true }), sql).rejects.toMatchObject({ code: "42501" });
+    }
+  });
+
+  it("each entry has the day in Pakistan and the name of the person in the token (decision 5)", async () => {
+    await callTool(helper, "record_daily_sales", { ...sales(2), enteredBy: "Boss", entered_by: boss.userId });
+    expect((await entries())[0]).toMatchObject({ kind: "sold", change: -2, enteredBy: "Helper", date: today() });
+  });
+});
+
+describe("the day's sales (decisions 3 and 6)", () => {
+  it("asks when sales of that day are already there, and a yes adds more", async () => {
+    await ok(helper, "record_daily_sales", sales(4));
+    const again = await question(helper, "record_daily_sales", sales(4));
+    expect(again.question).toMatch(/already recorded for this day\. Is this the same entry again, or 4 more\?/);
+    expect((await sugar()).stock).toBe(6);
+    await callOnce(helper, "record_daily_sales", { ...sales(4), confirmationToken: again.token });
+    expect((await sugar()).stock).toBe(2);
+  });
+
+  it("the same request sent again counts once", async () => {
+    const { token } = await question(helper, "record_daily_sales", sales(4));
+    const answers = await Promise.all([1, 2, 3].map(() => callOnce(helper, "record_daily_sales", { ...sales(4), confirmationToken: token })));
+    expect(answers.filter((a) => !a.isError)).toHaveLength(1);
+    expect((await sugar()).stock).toBe(6);
+  });
+
+  it("a yes given before a colleague recorded the same sale no longer counts", async () => {
+    const [mine, theirs] = [await question(helper, "record_daily_sales", sales(4)), await question(boss, "record_daily_sales", sales(4))];
+    const answers = await Promise.all([callOnce(helper, "record_daily_sales", { ...sales(4), confirmationToken: mine.token }), callOnce(boss, "record_daily_sales", { ...sales(4), confirmationToken: theirs.token })]);
+    expect(answers.filter((a) => !a.isError)).toHaveLength(1);
+    expect((await sugar()).stock).toBe(6);
+  });
+
+  it("saves all products or none, and helps with a name it doesn't know", async () => {
+    const text = await refusal(helper, "record_daily_sales", { sales: [{ product: "sugar", quantity: 1 }, { product: "sugar 5 kg", quantity: 1 }] });
+    expect(text).toMatch(/no product named "sugar 5 kg".*Nothing was saved.*Close names: "Sugar"/s);
+    expect((await sugar()).stock).toBe(10);
+  });
+
+  it("counts goods sold by weight exactly", async () => {
+    await ok(boss, "save_product", { name: "Lentils", unit: "kg", openingStock: 1 });
+    await ok(helper, "record_daily_sales", { sales: [{ product: "lentils", quantity: 0.1 }] });
+    await ok(helper, "record_daily_sales", { sales: [{ product: "lentils", quantity: 0.2 }] });
+    expect((await ok(boss, "get_stock_level", { product: "lentils" })).stock).toBe(0.7);
+  });
+});
+
+describe("what is running out (decision 4)", () => {
+  it("is low at the reorder level, 15 × 2 + 15 = 45, and not above it", async () => {
+    await ok(helper, "receive_goods", { items: [{ product: "sugar", quantity: 36 }] });
+    expect(await sugar()).toMatchObject({ stock: 46, reorderLevel: 45, status: "ok" });
+    expect((await ok(helper, "get_low_stock_products")).products).toEqual([]);
+    await ok(helper, "record_daily_sales", sales(1));
+    expect((await ok(helper, "get_low_stock_products")).products).toMatchObject([{ product: "Sugar", stock: 45, status: "low", supplier: "Grocer" }]);
+  });
+
+  it("lists every product in pages, without missing one", async () => {
+    for (const name of ["Chips", "Milk"]) await ok(boss, "save_product", { name, unit: "packets" });
+    const first = await ok(helper, "get_low_stock_products", { show: "all", limit: 2 });
+    expect(first).toMatchObject({ total: 3, nextAfter: "Milk" });
+    const second = await ok(helper, "get_low_stock_products", { show: "all", limit: 2, after: first.nextAfter });
+    expect([...first.products, ...second.products].map((p: { product: string }) => p.product)).toEqual(["Chips", "Milk", "Sugar"]);
+  });
+});
+
+describe("requests and who decides them (decisions 7 and 9)", () => {
+  it("damaged goods change nothing until the manager approves, and a rejected request stays", async () => {
+    const damaged = { product: "sugar", kind: "damaged", quantity: 3, reason: "They got wet" };
+    const [first, second] = [await ok(helper, "request_stock_adjustment", damaged), await ok(helper, "request_stock_adjustment", damaged)];
+    expect(await sugar()).toMatchObject({ stock: 10, pending: -6 });
+    await ok(boss, "decide_stock_request", { request: first.request, decision: "approve" });
+    await ok(boss, "decide_stock_request", { request: second.request, decision: "reject" });
+    expect(await sugar()).toMatchObject({ stock: 7, pending: 0 });
+    expect((await entries())[0]).toMatchObject({ kind: "damaged", change: -3, enteredBy: "Helper", reason: "They got wet" });
+    expect((await ok(boss, "list_stock_requests", { status: "rejected" })).requests).toMatchObject([{ request: second.request, decidedBy: "Boss" }]);
+    expect(await refusal(boss, "decide_stock_request", { request: first.request, decision: "approve" })).toMatch(/already approved/);
+  });
+
+  it("the helper can't do any of the manager's work, and is refused before being asked", async () => {
+    const { request } = await ok(helper, "request_stock_adjustment", { product: "sugar", kind: "damaged", quantity: 3, reason: "Wet" });
+    const { order } = await ok(helper, "create_purchase_order", { supplier: "grocer", items: [{ product: "sugar", quantity: 30 }] });
+    const managers: [string, Record<string, unknown>][] = [
+      ["decide_stock_request", { request, decision: "approve" }],
+      ["approve_purchase_order", { order, decision: "approve" }],
+      ["set_reorder_level", { product: "sugar", dailySales: 1, deliveryDays: 1, safetyStock: 1 }],
+      ["save_product", { name: "New", unit: "packets" }],
+      ["save_supplier", { name: "New", phone: "0300 1234567" }],
+    ];
+    for (const [tool, args] of managers) {
+      const answer = await callOnce(helper, tool, args);
+      expect(answer.content[0].text, tool).toMatch(/^403 Forbidden/);
+      expect(answer.structuredContent, tool).toBeUndefined();
+    }
+  });
+});
+
+describe("an order, from the helper's request to the delivery", () => {
+  const order30 = { supplier: "grocer", items: [{ product: "sugar", quantity: 30 }] };
+
+  const sugarLine = async (order: number) => {
+    const { status, items } = await ok(boss, "get_purchase_order", { order });
+    return { status, ...items[0] };
+  };
+  const approved = async () => {
+    const { order } = await ok(helper, "create_purchase_order", order30);
+    await ok(boss, "approve_purchase_order", { order, decision: "approve", expectedOn: today() });
+    return order as number;
+  };
+  const came = (order: number, quantity: number) => ({ order, items: [{ product: "sugar", quantity }] });
+
+  it("waits for approval, and is complete when everything comes at once", async () => {
+    const { order, status } = await ok(helper, "create_purchase_order", order30);
+    expect(status).toBe("waiting");
+    expect(await refusal(helper, "receive_goods", { order })).toMatch(/is waiting/);
+    await ok(boss, "approve_purchase_order", { order, decision: "approve" });
+    await ok(helper, "receive_goods", { order }); // no items: all that was still to come
+    expect(await ok(boss, "get_purchase_order", { order })).toMatchObject({ status: "received", createdBy: "Helper", decidedBy: "Boss", receivedOn: today() });
+    expect(await refusal(helper, "receive_goods", { order })).toMatch(/is received/); // not twice
+    expect((await sugar()).stock).toBe(40);
+  });
+
+  it("28 of 30 come: the stock gets 28, 2 stay open, and they arrive on the same order (decision 12)", async () => {
+    const order = await approved();
+    expect((await question(helper, "receive_goods", came(order, 28))).question).toContain('2 of 30 "Sugar" are then still to come.');
+    const first = await ok(helper, "receive_goods", came(order, 28));
+    expect(first.order).toEqual({ number: order, status: "partially_received", stillToCome: [{ product: "Sugar", unit: "packets", quantity: 2 }] });
+    expect((await sugar()).stock).toBe(38);
+    expect(await sugarLine(order)).toMatchObject({ status: "partially_received", quantity: 30, received: 28, stillToCome: 2, cancelled: 0 });
+    expect((await ok(boss, "list_purchase_orders", { status: "partially_received" })).orders).toHaveLength(1);
+
+    // The same delivery told twice is asked about.
+    expect((await question(helper, "receive_goods", { order })).question).toContain('28 of "Sugar" came before. Is this a new delivery?');
+    await ok(helper, "receive_goods", { order });
+    expect((await sugar()).stock).toBe(40);
+    expect(await sugarLine(order)).toMatchObject({ status: "received", received: 30, stillToCome: 0 });
+  });
+
+  it("the manager, and only the manager, cancels the 2 that won't come", async () => {
+    const order = await approved();
+    await ok(helper, "receive_goods", came(order, 28));
+    const byHelper = await callOnce(helper, "cancel_order_remainder", { order });
+    expect(byHelper.content[0].text).toMatch(/^403 Forbidden/);
+    expect((await ok(boss, "cancel_order_remainder", { order })).closedBy).toBe("Boss");
+    expect(await sugarLine(order)).toMatchObject({ status: "closed", received: 28, stillToCome: 0, cancelled: 2 });
+    expect((await sugar()).stock).toBe(38); // what came stays
+    expect(await refusal(helper, "receive_goods", came(order, 2))).toMatch(/is closed/);
+    expect(await refusal(boss, "cancel_order_remainder", { order })).toMatch(/nothing is still to come/);
+  });
+
+  it("more than was ordered is saved as it came, with a warning", async () => {
+    const order = await approved();
+    expect((await question(helper, "receive_goods", came(order, 32))).question).toContain('2 more of "Sugar" than was still to come');
+    await ok(helper, "receive_goods", came(order, 32));
+    expect((await sugar()).stock).toBe(42);
+    expect(await sugarLine(order)).toMatchObject({ status: "received", received: 32, stillToCome: 0 });
+  });
+
+  it("an order of two products stays open until both have come", async () => {
+    await ok(boss, "save_product", { name: "Oil", unit: "bottles" });
+    const { order } = await ok(helper, "create_purchase_order", { supplier: "grocer", items: [{ product: "sugar", quantity: 30 }, { product: "oil", quantity: 5 }] });
+    await ok(boss, "approve_purchase_order", { order, decision: "approve" });
+    expect((await ok(helper, "receive_goods", came(order, 30))).order.stillToCome).toMatchObject([{ product: "Oil", quantity: 5 }]);
+    expect((await ok(helper, "receive_goods", { order })).entries).toMatchObject([{ product: "Oil", quantity: 5 }]);
+    expect((await ok(boss, "get_purchase_order", { order })).status).toBe("received");
+  });
+
+  it("a rejected order can't be approved or received", async () => {
+    const { order } = await ok(helper, "create_purchase_order", order30);
+    await ok(boss, "approve_purchase_order", { order, decision: "reject" });
+    expect(await refusal(boss, "approve_purchase_order", { order, decision: "approve" })).toMatch(/already rejected/);
+    expect(await refusal(helper, "receive_goods", { order })).toMatch(/is rejected/);
+  });
+
+  it("gives two orders written at the same moment their own numbers", async () => {
+    const both = await Promise.all([ok(helper, "create_purchase_order", order30), ok(boss, "create_purchase_order", order30)]);
+    expect(both.map((o) => o.order).sort()).toEqual([1, 2]);
+  });
+});

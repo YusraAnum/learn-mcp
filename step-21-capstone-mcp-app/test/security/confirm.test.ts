@@ -2,7 +2,7 @@
 // yes counts once, for one person, one company and exactly one thing.
 import { env } from "cloudflare:test";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { callOnce, callTool } from "../helpers/companies";
+import { callOnce, callTool, insertRows, ownerClient } from "../helpers/companies";
 import { modernRpc, rpc, signUpAndConnect, type SignedIn } from "../helpers/mcp-client";
 import { userState } from "../../src/state";
 
@@ -26,6 +26,18 @@ beforeAll(async () => {
   const { auth } = await import("../../src/auth/auth");
   const claims = JSON.parse(atob(colleague.token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
   colleague = { ...colleague, orgId: alice.orgId, token: (await auth.api.signJWT({ body: { payload: { ...claims, org_id: alice.orgId } } })).token };
+  const owner = await ownerClient();
+  try {
+    await insertRows(owner, alice.orgId, "alice_marker");
+    // Order 2 is approved, so it has something to cancel.
+    await owner.query("BEGIN");
+    await owner.query("SELECT set_config('app.tenant_id', $1, true)", [alice.orgId]);
+    await owner.query("INSERT INTO purchase_orders (org_id, order_number, supplier_id, status, ordered_on, created_by, decided_by, decided_at) SELECT org_id, 2, supplier_id, 'approved', ordered_on, created_by, 'someone', now() FROM purchase_orders WHERE org_id = $1", [alice.orgId]);
+    await owner.query("INSERT INTO purchase_order_items (org_id, order_number, product_id, quantity) SELECT org_id, 2, product_id, quantity FROM purchase_order_items WHERE org_id = $1", [alice.orgId]);
+    await owner.query("COMMIT");
+  } finally {
+    await owner.end();
+  }
 }, 60_000);
 
 // These tests make more than 20 changes a minute, and each starts with no open invitation.
@@ -47,6 +59,14 @@ describe("every tool that can't be undone asks first, and does nothing yet", () 
   const cases: [string, Record<string, unknown> | (() => Record<string, unknown>), RegExp][] = [
     ["invite_member", { email: "new@example.test", role: "admin" }, /Invite new@example\.test.*as admin/],
     ["remove_member", () => ({ email: colleague.email }), /They lose access on their next call/],
+    ["record_daily_sales", { sales: [{ product: "alice_marker product", quantity: 3 }] }, /Record these sales.*3 packets/s],
+    ["receive_goods", { items: [{ product: "alice_marker product", quantity: 3 }] }, /as received.*3 packets/s],
+    ["decide_stock_request", { request: 1, decision: "approve" }, /The stock goes from 10 to 8/],
+    ["approve_purchase_order", { order: 1, decision: "approve" }, /30 packets.*still have to phone/s],
+    ["cancel_order_remainder", { order: 2 }, /still to come from order 2.*30 packets/s],
+    ["save_supplier", { name: "alice_marker supplier", phone: "0300 7654321" }, /from "0300 1234567" to "0300 7654321"/],
+    ["save_product", { name: "alice_marker product", unit: "boxes" }, /counted in "boxes" \(now "packets"\)/],
+    ["set_reorder_level", { product: "alice_marker product", dailySales: 15, deliveryDays: 2, safetyStock: 20 }, /from 45 to 50 \(15 × 2 \+ 20 = 50\)/],
   ];
 
   it.each(cases)("%s", async (tool, input, says) => {
@@ -216,5 +236,9 @@ describe("the form", () => {
 /** What could have changed. */
 async function snapshot() {
   const { members } = (await callOnce(alice, "list_company_members")).structuredContent;
-  return { members: members.length, invited: await invited() };
+  const stock = (await callOnce(alice, "get_low_stock_products", { show: "all" })).structuredContent;
+  const { suppliers } = (await callOnce(alice, "list_suppliers")).structuredContent;
+  const { orders } = (await callOnce(alice, "list_purchase_orders")).structuredContent;
+  expect([stock.products.length, suppliers.length, orders.length]).toEqual([1, 1, 2]);
+  return { members: members.length, invited: await invited(), stock, suppliers, orders };
 }

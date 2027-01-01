@@ -1,0 +1,66 @@
+// What the stock tools answer. Apart from the tools, so that a screen can take
+// the types without taking server code (ARCHITECTURE.md, rule 4).
+import { z } from "zod";
+
+/** count_needed: more was sold than the record had, so somebody must count the shelf. */
+export const STOCK_STATUSES = ["count_needed", "out", "low", "ok"] as const;
+export const KINDS = ["received", "sold", "damaged", "customer_return", "supplier_return", "count_difference"] as const;
+
+export const stockLine = z.object({
+  product: z.string(),
+  unit: z.string(),
+  stock: z.number().describe("The total of all entries. Below 0: more was sold than was recorded."),
+  reorderLevel: z.number(),
+  status: z.enum(STOCK_STATUSES),
+  pending: z.number().describe("The change that waiting requests would make. Not in stock yet."),
+  supplier: z.string().nullable(),
+});
+export type StockLine = z.infer<typeof stockLine>;
+
+export const stockListOutput = z.object({
+  products: z.array(stockLine),
+  total: z.number().int().describe("How many match, on all pages."),
+  nextAfter: z.string().nullable().describe("Pass as after for the next page. null: this is the last."),
+});
+export type StockList = z.infer<typeof stockListOutput>;
+
+export const historyOutput = z.object({
+  product: z.string(),
+  unit: z.string(),
+  entries: z.array(z.object({
+    date: z.string(),
+    kind: z.enum(KINDS),
+    change: z.number(),
+    reason: z.string().nullable(),
+    enteredBy: z.string(),
+    order: z.number().int().nullable(),
+  })),
+  nextBefore: z.number().int().nullable().describe("Pass as before for older entries. null: there are none."),
+});
+export type History = z.infer<typeof historyOutput>;
+
+export const entriesOutput = z.object({
+  date: z.string(),
+  entries: z.array(z.object({ product: z.string(), unit: z.string(), quantity: z.number(), stockNow: z.number(), status: z.enum(STOCK_STATUSES) })),
+  order: z
+    .object({ number: z.number().int(), status: z.string(), stillToCome: z.array(z.object({ product: z.string(), unit: z.string(), quantity: z.number() })) })
+    .nullable()
+    .describe("The order these goods belong to, as it is now."),
+});
+export type Entries = z.infer<typeof entriesOutput>;
+
+export const stockRequest = z.object({
+  request: z.number().int(),
+  product: z.string(),
+  unit: z.string(),
+  kind: z.enum(KINDS),
+  change: z.number(),
+  date: z.string(),
+  reason: z.string(),
+  status: z.enum(["pending", "approved", "rejected"]),
+  requestedBy: z.string(),
+  decidedBy: z.string().nullable(),
+});
+export type StockRequest = z.infer<typeof stockRequest>;
+export const requestListOutput = z.object({ requests: z.array(stockRequest), more: z.boolean() });
+export type RequestList = z.infer<typeof requestListOutput>;

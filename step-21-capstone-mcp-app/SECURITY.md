@@ -1,6 +1,6 @@
 # Security: moiz-stockroom-inventory (step 21)
 
-This covers the base that exists today: sign-in, people, roles, confirmations and the audit log. The stock tools add their own risks (a wrong sale, missing goods reported as damaged) when they are built.
+This covers what exists today: sign-in, people, roles, stock, suppliers and orders, confirmations and the audit log. Screens, alerts and the delivery reminder add to it when they are built.
 
 ## What we protect
 
@@ -53,6 +53,7 @@ Ranked by how likely it is here, times the harm. "Tests" names the file in `test
 | 8 | **The server is made to call an address inside a network** (app metadata) | 1 | https only, no redirects, at most 5 KB | `cimd-fetch` |
 | 9 | **A flood or a huge request** | 1, 5 | 120 requests a minute per person and company, 20 changes a minute, 64 KB per request, limits on every input | `security/audit-and-limits`, `user-state`, `security/injection` (oversized input) |
 | 10 | **Nobody can tell who did it** | 4, 5 | An audit log the server can only add to | `security/audit-and-limits`: no change, delete, or back-dating; one company can't write in another's |
+| 11 | **A false stock record.** Missing goods are called "damaged", a sale is told twice, or an old entry is changed | 4, 5 | Damage, returns and counts wait for a manager. A sale shows what is already recorded for that day. The Worker's role can add entries but not change or delete them. The name on an entry comes from the token | `stock` |
 
 ## Tokens
 
@@ -71,12 +72,14 @@ The user's token goes no further than this check. Neon is reached with the serve
 | Scope | Tools |
 | --- | --- |
 | `stock:read` | All tools that only show something |
-| `stock:write` | None yet: the stock tools will use it |
-| `company:admin` | People and the audit log |
+| `stock:write` | The day's sales, deliveries, requests and new orders |
+| `company:admin` | People, the audit log, decisions on requests and orders, products, suppliers and reorder levels |
 
 ## Confirmations
 
-`invite_member` and `remove_member` ask first.
+These ask first: `invite_member`, `remove_member`, `record_daily_sales`, `receive_goods`, `decide_stock_request`, `approve_purchase_order`, `cancel_order_remainder`, `set_reorder_level`, and `save_product` and `save_supplier` when they change something that exists.
+
+These don't: `request_stock_adjustment` and `create_purchase_order`, because a manager decides on them anyway, and adding a new product or supplier, because nothing is replaced.
 
 **What our bind function puts in the seal.** The SDK's codec signs, adds the expiry and compares in constant time. It binds only what we give it:
 
@@ -124,5 +127,6 @@ If one leaks: change it first, then look in the audit log and in Cloudflare's lo
 - **Marked text is still text.** No marking stops every injection. The design assumes that one gets through and limits what it can do.
 - **A steered model can still misuse reading.** It can tell the user something false, or put what it read into another connector of the same chat. This server can't see that.
 - **The request limit isn't exact.** Cloudflare counts it for each location. The limit on changes is exact.
+- **Staff can still record a wrong sale or delivery.** Nobody approves those, because the shop is too busy. The name on each entry and regular counts are how the manager finds it.
 - **One admin can invite and remove alone.** There is no second approver.
 - **The owner of the database can still change the audit log.** For a client who needs more, copy it to storage outside the database.

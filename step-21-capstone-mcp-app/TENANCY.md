@@ -43,7 +43,7 @@ A *tenant* is one customer company. One deployment serves them all, and no compa
 | `admin` | Manager (Moiz) | Everything staff may, and approve, change reorder levels, invite, remove, read the audit log |
 | `member` | Staff (helper) | See stock, record deliveries and the day's sales, send requests |
 
-The role is read from the database on every call, so a demotion counts on the next one. The rules for stock are built with the stock tools; today the tools are the ones for people and the audit log.
+The role is read from the database on every call, so a demotion counts on the next one.
 
 ## A company's life
 
@@ -62,4 +62,17 @@ The role is read from the database on every call, so a demotion counts on the ne
 
 ## Isolation tests
 
-`test/tenancy/cross-tenant.test.ts` tries to cross in both directions, `test/tenancy/company-life.test.ts` covers joining, demotion and removal, and `test/security/` covers confirmations and the audit log. The results table is added with the stock tools.
+`test/tenancy/cross-tenant.test.ts` tries to cross in both directions, `test/tenancy/company-life.test.ts` covers joining, demotion and removal, and `test/security/` covers confirmations and the audit log. 
+
+Results on 1 January 2027, all passing:
+
+| Attempt | What happens |
+| --- | --- |
+| Every tool that reads, as Alice, next to another shop in the same tables and one in its own database | Nothing of theirs appears |
+| Every stock tool that changes something, given another shop's product, supplier, order or request | Refused, with the same words as for one that doesn't exist. No row changes in either shop |
+| A supplier saved under a name the other shop uses | A new one in Alice's shop. Theirs keeps its number |
+| SQL without a `WHERE`, on each of the six stock tables | Only the caller's rows |
+| SQL that writes a row for another shop | Refused by row-level security (42501) |
+| SQL that adds an entry for another shop's product under Alice's own company | Refused by the foreign key, which includes the company (23503) |
+| A company or user ID added to a tool's input | Changes nothing |
+| A token edited to name another company | 401 |

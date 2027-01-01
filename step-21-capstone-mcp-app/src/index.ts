@@ -35,6 +35,12 @@ import {
 } from "./tools/companies";
 import { registerWidgets } from "./widgets";
 import { auditLogInput, auditLogOutput, auditLogText, listAuditLog } from "./tools/audit-log";
+import * as catalog from "./tools/catalog";
+import * as orders from "./tools/purchase-orders";
+import { orderListOutput, purchaseOrder, supplierListOutput } from "./tools/purchase-orders-output";
+import * as stock from "./tools/stock";
+import { entriesOutput, historyOutput, requestListOutput, stockLine, stockListOutput, stockRequest } from "./tools/stock-output";
+import { askThenWrite, type Change } from "./tools/stock-store";
 import { ForbiddenError, RateLimitError, requireAdmin, ToolInputError } from "./tools/errors";
 
 // The annotations every read tool shares: they only read, and only this server's database.
@@ -44,6 +50,11 @@ const READ_ONLY = {
   idempotentHint: true,
   openWorldHint: false,
 } as const;
+
+/** A tool that adds something: nothing is replaced or removed. */
+const ADDS = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } as const;
+/** A tool that can replace a value that was there. */
+const REPLACES = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false } as const;
 
 /**
  * Runs a tool and shapes its result: structured content plus a short
@@ -149,6 +160,12 @@ function confirmedWrite<Input extends { confirmationToken?: string }, T extends 
     },
     text,
   );
+}
+
+/** confirmedWrite for a change to the stock, the catalog or an order (src/tools/stock-store.ts). */
+function confirmedChange<Input extends { confirmationToken?: string }, T extends Record<string, unknown>>(tenant: TenantContext, ctx: ServerContext, tool: string, input: Input, change: Change<Input, T>, text: (result: T) => string) {
+  const { question, run } = askThenWrite(change);
+  return confirmedWrite(tenant, ctx, tool, input, question, run, text);
 }
 
 // Helper: record a failure outside a tool. Only the
@@ -349,6 +366,233 @@ const handler = createMcpHandler(
         annotations: READ_ONLY,
       },
       async (input) => toolResult(tenant, "list_audit_log", () => listAuditLog(tenant, input), auditLogText)
+    );
+
+    // ----------------------------------------------------------
+    // Stock. Staff and managers, unless it says otherwise.
+    // ----------------------------------------------------------
+    server.registerTool(
+      "get_stock_level",
+      {
+        ...needs("get_stock_level"),
+        title: "Get Stock Level",
+        description: "How much of ONE product is left, and whether it is low. Use for 'how much sugar is left?'. Answer in one sentence. For several products, or 'what is running out?', use get_low_stock_products.",
+        inputSchema: stock.stockLevelInput,
+        outputSchema: stockLine,
+        annotations: READ_ONLY,
+      },
+      async (input) => toolResult(tenant, "get_stock_level", () => stock.getStockLevel(tenant, input), stock.stockLevelText)
+    );
+
+    server.registerTool(
+      "get_low_stock_products",
+      {
+        ...needs("get_low_stock_products"),
+        title: "Get Low Stock Products",
+        description: "List the products that are low, out, or need counting, with their stock and reorder level. Use for 'what is running out?' or 'what should I order?'. With show 'all' it lists every product, also to find a product's exact name.",
+        inputSchema: stock.stockListInput,
+        outputSchema: stockListOutput,
+        annotations: READ_ONLY,
+      },
+      async (input) => toolResult(tenant, "get_low_stock_products", () => stock.listStock(tenant, input), stock.stockListText)
+    );
+
+    server.registerTool(
+      "list_stock_history",
+      {
+        ...needs("list_stock_history"),
+        title: "List Stock History",
+        description: "Every stock entry of one product, newest first: when, how many, why and who. Use for 'why is there less sugar?' or 'who received the oil?'.",
+        inputSchema: stock.historyInput,
+        outputSchema: historyOutput,
+        annotations: READ_ONLY,
+      },
+      async (input) => toolResult(tenant, "list_stock_history", () => stock.listHistory(tenant, input), stock.historyText)
+    );
+
+    server.registerTool(
+      "record_daily_sales",
+      {
+        ...needs("record_daily_sales"),
+        title: "Record Daily Sales",
+        description: "Record what was sold, for one day: 'today 15 sugar and 10 oil were sold'. Put all products in one call. It asks the user to check the quantities first, and warns if sales are already recorded for that day or if more was sold than the record has. Such a sale is still saved after a yes, because it really happened. Never guess a quantity.",
+        inputSchema: stock.dailySalesInput,
+        outputSchema: entriesOutput,
+        annotations: ADDS,
+      },
+      async (input, ctx) => confirmedChange(tenant, ctx, "record_daily_sales", input, stock.dailySales, stock.entriesText("Recorded as sold"))
+    );
+
+    server.registerTool(
+      "receive_goods",
+      {
+        ...needs("receive_goods"),
+        title: "Receive Goods",
+        description: "Record goods that arrived from a supplier, with or without an order. With an order's number, the order shows what came and what is still to come, and the rest can be received on the same order later. If less or something else came, give the items that really came. It asks the user to check first.",
+        inputSchema: stock.receiveInput,
+        outputSchema: entriesOutput,
+        annotations: ADDS,
+      },
+      async (input, ctx) => confirmedChange(tenant, ctx, "receive_goods", input, stock.receiveGoods, stock.entriesText("Recorded as received"))
+    );
+
+    server.registerTool(
+      "request_stock_adjustment",
+      {
+        ...needs("request_stock_adjustment"),
+        title: "Request Stock Adjustment",
+        description: "Report goods that were damaged, expired or returned, or the result of counting the shelf. It only sends a request: the stock changes when a manager approves it. Not for sales (record_daily_sales) or deliveries (receive_goods).",
+        inputSchema: stock.adjustmentInput,
+        outputSchema: stockRequest,
+        annotations: ADDS,
+      },
+      async (input) => writeResult(tenant, "request_stock_adjustment", () => stock.requestAdjustment(tenant, input), stock.requestedText)
+    );
+
+    server.registerTool(
+      "list_stock_requests",
+      {
+        ...needs("list_stock_requests"),
+        title: "List Stock Requests",
+        description: "List the requests for damaged, returned or miscounted goods: waiting for a manager (default), approved or rejected.",
+        inputSchema: stock.requestListInput,
+        outputSchema: requestListOutput,
+        annotations: READ_ONLY,
+      },
+      async (input) => toolResult(tenant, "list_stock_requests", () => stock.listRequests(tenant, input), stock.requestListText)
+    );
+
+    server.registerTool(
+      "decide_stock_request",
+      {
+        ...needs("decide_stock_request"),
+        title: "Decide Stock Request",
+        description: "Managers (admins) only. Approve or reject one waiting request. Approving changes the stock. It asks the user first. Members get a 403 error.",
+        inputSchema: stock.decideRequestInput,
+        outputSchema: stockRequest,
+        annotations: ADDS,
+      },
+      async (input, ctx) => confirmedChange(tenant, ctx, "decide_stock_request", input, stock.decideRequest, stock.decidedText)
+    );
+
+    // ----------------------------------------------------------
+    // Suppliers, products and orders
+    // ----------------------------------------------------------
+    server.registerTool(
+      "list_suppliers",
+      {
+        ...needs("list_suppliers"),
+        title: "List Suppliers",
+        description: "List the company's suppliers with their phone numbers. Use for 'what is the milk supplier's number?'. Takes no input.",
+        inputSchema: z.object({}),
+        outputSchema: supplierListOutput,
+        annotations: READ_ONLY,
+      },
+      async () => toolResult(tenant, "list_suppliers", () => catalog.listSuppliers(tenant), catalog.supplierListText)
+    );
+
+    server.registerTool(
+      "save_supplier",
+      {
+        ...needs("save_supplier"),
+        title: "Save Supplier",
+        description: "Managers (admins) only. Add a supplier, or change the phone number of one that exists (it asks first). Members get a 403 error.",
+        inputSchema: catalog.saveSupplierInput,
+        outputSchema: catalog.savedSupplierOutput,
+        annotations: REPLACES,
+      },
+      async (input, ctx) => confirmedChange(tenant, ctx, "save_supplier", input, catalog.saveSupplier, catalog.savedSupplierText)
+    );
+
+    server.registerTool(
+      "save_product",
+      {
+        ...needs("save_product"),
+        title: "Save Product",
+        description: "Managers (admins) only. Add a product, with its opening stock if there is some, or change the unit or usual supplier of one that exists (it asks first). It never changes a quantity of an existing product. Members get a 403 error.",
+        inputSchema: catalog.saveProductInput,
+        outputSchema: stockLine,
+        annotations: REPLACES,
+      },
+      async (input, ctx) => confirmedChange(tenant, ctx, "save_product", input, catalog.saveProduct, catalog.savedProductText)
+    );
+
+    server.registerTool(
+      "set_reorder_level",
+      {
+        ...needs("set_reorder_level"),
+        title: "Set Reorder Level",
+        description: "Managers (admins) only. Set when a product counts as low: (daily sales × delivery days) + safety stock. The server does the sum. Ask the user for the three numbers, and never invent one. It asks before it changes the level. Members get a 403 error.",
+        inputSchema: catalog.reorderLevelInput,
+        outputSchema: catalog.reorderLevelOutput,
+        annotations: REPLACES,
+      },
+      async (input, ctx) => confirmedChange(tenant, ctx, "set_reorder_level", input, catalog.setReorderLevel, catalog.reorderLevelText)
+    );
+
+    server.registerTool(
+      "create_purchase_order",
+      {
+        ...needs("create_purchase_order"),
+        title: "Create Purchase Order",
+        description: "Write an order to one supplier: 'order 30 sugar from the grocery supplier'. It waits for a manager's approval, and nothing is sent to the supplier. One call for each supplier.",
+        inputSchema: orders.createOrderInput,
+        outputSchema: purchaseOrder,
+        annotations: ADDS,
+      },
+      async (input) => writeResult(tenant, "create_purchase_order", () => orders.createOrder(tenant, input), orders.createdOrderText)
+    );
+
+    server.registerTool(
+      "list_purchase_orders",
+      {
+        ...needs("list_purchase_orders"),
+        title: "List Purchase Orders",
+        description: "List orders to suppliers with their items, newest first. Use for 'which orders are waiting?', 'what does the supplier still owe us?' (status partially_received) or 'what did I order from the grocery supplier last time?'. For one order by its number, use get_purchase_order.",
+        inputSchema: orders.listOrdersInput,
+        outputSchema: orderListOutput,
+        annotations: READ_ONLY,
+      },
+      async (input) => toolResult(tenant, "list_purchase_orders", () => orders.listOrders(tenant, input), orders.orderListText)
+    );
+
+    server.registerTool(
+      "get_purchase_order",
+      {
+        ...needs("get_purchase_order"),
+        title: "Get Purchase Order",
+        description: "Show one order by its number, with its items, dates and who wrote and approved it.",
+        inputSchema: orders.getOrderInput,
+        outputSchema: purchaseOrder,
+        annotations: READ_ONLY,
+      },
+      async (input) => toolResult(tenant, "get_purchase_order", () => orders.getOrder(tenant, input), orders.getOrderText)
+    );
+
+    server.registerTool(
+      "approve_purchase_order",
+      {
+        ...needs("approve_purchase_order"),
+        title: "Approve Purchase Order",
+        description: "Managers (admins) only. Approve or reject an order that waits. It asks the user first. The server doesn't contact the supplier, so tell the user to phone. Members get a 403 error.",
+        inputSchema: orders.approveOrderInput,
+        outputSchema: purchaseOrder,
+        annotations: ADDS,
+      },
+      async (input, ctx) => confirmedChange(tenant, ctx, "approve_purchase_order", input, orders.approveOrder, orders.approvedOrderText)
+    );
+
+    server.registerTool(
+      "cancel_order_remainder",
+      {
+        ...needs("cancel_order_remainder"),
+        title: "Cancel Order Remainder",
+        description: "Managers (admins) only. Cancel the goods of an approved order that haven't come, when the supplier can't bring them, and close the order. What came stays in the stock. It asks the user first. To refuse an order that still waits for approval, use approve_purchase_order with reject. Members get a 403 error.",
+        inputSchema: orders.cancelRemainderInput,
+        outputSchema: purchaseOrder,
+        annotations: REPLACES,
+      },
+      async (input, ctx) => confirmedChange(tenant, ctx, "cancel_order_remainder", input, orders.cancelRemainder, orders.cancelledRemainderText)
     );
 
     return server;

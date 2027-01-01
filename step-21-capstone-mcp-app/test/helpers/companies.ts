@@ -35,6 +35,30 @@ async function insertAudit(client: Client, orgId: string, action: string): Promi
   await client.query("INSERT INTO audit_log (org_id, user_id, request_id, action, outcome) VALUES ($1, 'someone', $2, $3, 'ok')", [orgId, crypto.randomUUID(), action]);
 }
 
+/**
+ * One row in each stock table, named after `name`: a supplier, a product with
+ * 10 in stock, order 1 (waiting) and request 1 (pending, 2 damaged).
+ */
+export async function insertStock(client: Client, orgId: string, name: string): Promise<void> {
+  const { rows: [{ id: supplier }] } = await client.query("INSERT INTO suppliers (org_id, name, phone) VALUES ($1, $2, '0300 1234567') RETURNING supplier_id AS id", [orgId, `${name} supplier`]);
+  const { rows: [{ id: product }] } = await client.query("INSERT INTO products (org_id, name, unit, reorder_level, supplier_id) VALUES ($1, $2, 'packets', 45, $3) RETURNING product_id AS id", [orgId, `${name} product`, supplier]);
+  await client.query("INSERT INTO purchase_orders (org_id, order_number, supplier_id, ordered_on, created_by) VALUES ($1, 1, $2, '2026-12-01', 'someone')", [orgId, supplier]);
+  await client.query("INSERT INTO purchase_order_items (org_id, order_number, product_id, quantity) VALUES ($1, 1, $2, 30)", [orgId, product]);
+  await client.query("INSERT INTO stock_requests (org_id, request_number, product_id, kind, quantity, happened_on, reason, requested_by) VALUES ($1, 1, $2, 'damaged', -2, '2026-12-01', $3, 'someone')", [orgId, product, `${name} reason`]);
+  await client.query("INSERT INTO stock_movements (org_id, product_id, kind, quantity, happened_on, reason, entered_by) VALUES ($1, $2, 'received', 10, '2026-12-01', $3, 'someone')", [orgId, product, `${name} reason`]);
+}
+
+/** A second person in `boss`'s company, connected to it. */
+export async function colleagueOf(boss: SignedIn, role: "member" | "admin", name = "Helper"): Promise<SignedIn> {
+  const person = await signUpAndConnect(undefined, { name });
+  await (env as unknown as { AUTH_DB: D1Database }).AUTH_DB.prepare('INSERT INTO "member" (id, "organizationId", "userId", role, "createdAt") VALUES (?, ?, ?, ?, ?)')
+    .bind(crypto.randomUUID(), boss.orgId, person.userId, role, new Date().toISOString())
+    .run();
+  const { auth } = await import("../../src/auth/auth");
+  const claims = JSON.parse(atob(person.token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+  return { ...person, orgId: boss.orgId, token: (await auth.api.signJWT({ body: { payload: { ...claims, org_id: boss.orgId } } })).token };
+}
+
 /** What forTenant needs for a company on the shared tables. */
 export const shared = (orgId: string) => ({ orgId, database: "HYPERDRIVE" });
 /** ... and for the one company with its own database. */
@@ -54,6 +78,7 @@ export async function insertRows(client: Client, orgId: string, action: string):
     await client.query("SELECT set_config('app.tenant_id', $1, true)", [orgId]);
     await insertAudit(client, orgId, action);
     await client.query("INSERT INTO tenants (org_id, tier, database_binding) VALUES ($1, 'shared', 'HYPERDRIVE')", [orgId]);
+    await insertStock(client, orgId, action);
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
