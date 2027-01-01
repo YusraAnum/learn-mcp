@@ -1,0 +1,11 @@
+h1 { font-size: 17px; }
+button, input, select { min-height: 44px; }
+/* 16px, or a phone zooms in when the field is tapped. */
+input, select { font-size: 16px; }
+select { font-family: inherit; color: inherit; background: var(--row); border: 1px solid var(--line); border-radius: var(--border-radius-md, 6px); padding: 6px 10px; width: 100%; }
+.facts { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 10px 0 0; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.why { margin: 4px 0 0; }
+.amount input { font-size: 22px; font-weight: 600; }
+.primary { width: 100%; margin-top: 16px; }

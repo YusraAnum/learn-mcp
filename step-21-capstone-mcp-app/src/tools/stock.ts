@@ -21,43 +21,59 @@ export async function getStockLevel(tenant: TenantContext, { product }: z.infer<
   return found;
 }
 
-const STATUS_WORDS = { count_needed: "COUNT NEEDED", out: "OUT", low: "LOW", ok: "ok" } as const;
+const STATUS_WORDS = { count_needed: "COUNT NEEDED", out: "OUT", critical: "CRITICAL", low: "LOW", near: "near the reorder level", ok: "ok" } as const;
 
 export function stockLevelText(p: StockLine): string {
   const waiting = p.pending === 0 ? "" : ` A waiting request would change it by ${num(p.pending)}.`;
   const note = {
     count_needed: " More was sold than was recorded, so the shelf must be counted.",
     out: " It is out.",
+    critical: ` It is almost out: the reorder level is ${num(p.reorderLevel)}.`,
     low: ` It is low: the reorder level is ${num(p.reorderLevel)}.`,
+    near: ` It is getting near the reorder level, ${num(p.reorderLevel)}.`,
     ok: "",
   }[p.status];
   return `The record shows ${amount(p.stock, p.unit, p.product)}.${note}${waiting}${DATA_NOTICE}`;
 }
 
 export const stockListInput = z.object({
-  show: z.enum(["low", "all"]).default("low").describe("low (default): at or below the reorder level, out, or to be counted. all: every product."),
+  show: z.enum(["low", "all"]).default("low").describe("low (default): to be counted, out, at or below the reorder level, or near it. all: every product."),
   supplier: z.string().trim().min(1).max(100).optional().describe("Only products of this usual supplier."),
-  after: z.string().max(100).optional().describe("For the next page: the nextAfter of the last answer."),
+  search: z.string().trim().min(1).max(100).optional().describe("Only products with this in their name."),
+  after: z.string().max(120).regex(/^\d(\.\d{1,6})?\|./).optional().describe("For the next page: the nextAfter of the last answer."),
   limit: z.number().int().min(1).max(50).default(25).describe("Products per page, 1 to 50 (default 25)."),
 });
 
-export async function listStock(tenant: TenantContext, { show, supplier, after, limit }: z.infer<typeof stockListInput>): Promise<StockList> {
-  const rows = await forTenant(tenant, (db) =>
-    db.query<Product & { total: number }>(
-      `SELECT * FROM (SELECT *, count(*) OVER ()::int AS total FROM (${STOCK}) s
-                      WHERE ($2 = 'all' OR status <> 'ok') AND ($3::text IS NULL OR lower(supplier) = lower($3))) matching
-       WHERE $4::text IS NULL OR lower(product) > lower($4) ORDER BY lower(product) LIMIT $5`,
-      [tenant.orgId, show, supplier ?? null, after ?? null, limit + 1],
+/**
+ * What needs the manager first. 0: count the shelf. 1: out. Then 2 and up: the
+ * part of the reorder level that is left, so 5 of 15 comes before 8 of 20. 9: enough.
+ */
+const URGENCY = `CASE status WHEN 'count_needed' THEN 0 WHEN 'out' THEN 1 WHEN 'ok' THEN 9 ELSE 2 + round((stock / "reorderLevel")::numeric, 6) END::float8`;
+
+export async function listStock(tenant: TenantContext, { show, supplier, search, after, limit }: z.infer<typeof stockListInput>): Promise<StockList> {
+  // The place on the last page: how urgent its last product was, and its name.
+  const [, urgency, name] = after === undefined ? [] : /^([\d.]+)\|(.+)$/.exec(after)!;
+  const [rows, [counts]] = await forTenant(tenant, async (db) => [
+    await db.query<Product & { total: number; urgency: number }>(
+      `SELECT * FROM (SELECT *, count(*) OVER ()::int AS total FROM (SELECT *, ${URGENCY} AS urgency FROM (${STOCK}) s) u
+                      WHERE ($2 = 'all' OR status <> 'ok') AND ($3::text IS NULL OR lower(supplier) = lower($3)) AND ($4::text IS NULL OR strpos(lower(product), lower($4)) > 0)) matching
+       WHERE $5::float8 IS NULL OR (urgency, lower(product)) > ($5::float8, lower($6::text)) ORDER BY urgency, lower(product) LIMIT $7`,
+      [tenant.orgId, show, supplier ?? null, search ?? null, urgency ?? null, name ?? null, limit + 1],
     ),
-  );
-  const products = rows.slice(0, limit).map(({ id: _id, total: _total, ...line }) => line);
-  return { products, total: rows[0]?.total ?? 0, nextAfter: rows.length > limit ? products[limit - 1].product : null };
+    await db.query<StockList["counts"]>(
+      `SELECT count(*) FILTER (WHERE status NOT IN ('near', 'ok'))::int AS low, count(*) FILTER (WHERE status = 'near')::int AS near, count(*)::int AS "all" FROM (${STOCK}) s`,
+      [tenant.orgId],
+    ),
+  ] as const);
+  const last = rows[limit - 1];
+  const products = rows.slice(0, limit).map(({ id: _id, total: _total, urgency: _urgency, ...line }) => line);
+  return { products, total: rows[0]?.total ?? 0, counts, nextAfter: rows.length > limit ? `${last.urgency}|${last.product}` : null };
 }
 
-export function stockListText({ products, total, nextAfter }: StockList): string {
-  if (products.length === 0) return "No product matches. Nothing is low.";
+export function stockListText({ products, total, counts, nextAfter }: StockList): string {
+  if (products.length === 0) return counts.low + counts.near === 0 ? `Nothing is low. The shop has ${counts.all} product(s).` : "No product matches.";
   const lines = products.map((p) => `- ${STATUS_WORDS[p.status]}: ${amount(p.stock, p.unit, p.product)}, reorder level ${num(p.reorderLevel)}${p.pending === 0 ? "" : `, ${num(p.pending)} waiting for approval`}`);
-  return `${total} product(s):\n${lines.join("\n")}${nextAfter === null ? "" : `\nMore: call again with after ${quoted(nextAfter)}.`}${DATA_NOTICE}`;
+  return `${total} product(s), the most urgent first:\n${lines.join("\n")}${nextAfter === null ? "" : `\nMore: call again with after ${quoted(nextAfter)}.`}${DATA_NOTICE}`;
 }
 
 // --- list_stock_history --------------------------------------------------------

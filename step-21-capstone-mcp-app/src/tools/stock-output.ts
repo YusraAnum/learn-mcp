@@ -2,8 +2,13 @@
 // the types without taking server code (ARCHITECTURE.md, rule 4).
 import { z } from "zod";
 
-/** count_needed: more was sold than the record had, so somebody must count the shelf. */
-export const STOCK_STATUSES = ["count_needed", "out", "low", "ok"] as const;
+/**
+ * The most urgent first (NOTES.md, decision 13).
+ * count_needed: more was sold than the record had, so somebody must count the shelf.
+ * critical: a third of the reorder level or less. low: at the reorder level or below.
+ * near: at most a quarter above it.
+ */
+export const STOCK_STATUSES = ["count_needed", "out", "critical", "low", "near", "ok"] as const;
 export const KINDS = ["received", "sold", "damaged", "customer_return", "supplier_return", "count_difference"] as const;
 
 export const stockLine = z.object({
@@ -20,6 +25,11 @@ export type StockLine = z.infer<typeof stockLine>;
 export const stockListOutput = z.object({
   products: z.array(stockLine),
   total: z.number().int().describe("How many match, on all pages."),
+  counts: z.object({
+    low: z.number().int().describe("Products at or below their reorder level, out, or to be counted."),
+    near: z.number().int().describe("Products a little above it."),
+    all: z.number().int(),
+  }).describe("For the whole shop, whatever was searched."),
   nextAfter: z.string().nullable().describe("Pass as after for the next page. null: this is the last."),
 });
 export type StockList = z.infer<typeof stockListOutput>;

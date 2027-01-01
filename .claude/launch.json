@@ -1,1 +1,4 @@
-{ "version": "0.0.1", "configurations": [{ "name": "widgets", "runtimeExecutable": "npm", "runtimeArgs": ["--prefix", "step-09-generative-ui-mcp-apps", "run", "preview:widgets"], "port": 5179 }] }
+{ "version": "0.0.1", "configurations": [
+  {"name": "widgets", "runtimeExecutable": "npm", "runtimeArgs": ["--prefix", "step-09-generative-ui-mcp-apps", "run", "preview:widgets"], "port": 5179},
+  {"name": "step-21-widgets", "runtimeExecutable": "npm", "runtimeArgs": ["--prefix", "step-21-capstone-mcp-app", "run", "preview:widgets"], "port": 5180}
+] }

@@ -33,11 +33,12 @@ import {
   removeMemberQuestion,
   removeMemberText,
 } from "./tools/companies";
-import { registerWidgets } from "./widgets";
+import { REORDER_FORM_URI, registerWidgets, STOCK_TABLE_URI } from "./widgets";
 import { auditLogInput, auditLogOutput, auditLogText, listAuditLog } from "./tools/audit-log";
 import * as catalog from "./tools/catalog";
 import * as orders from "./tools/purchase-orders";
-import { orderListOutput, purchaseOrder, supplierListOutput } from "./tools/purchase-orders-output";
+import { orderListOutput, purchaseOrder, reorderFormOutput, supplierListOutput } from "./tools/purchase-orders-output";
+import { openReorderForm, reorderFormInput, reorderFormText } from "./tools/reorder-form";
 import * as stock from "./tools/stock";
 import { entriesOutput, historyOutput, requestListOutput, stockLine, stockListOutput, stockRequest } from "./tools/stock-output";
 import { askThenWrite, type Change } from "./tools/stock-store";
@@ -389,7 +390,8 @@ const handler = createMcpHandler(
       {
         ...needs("get_low_stock_products"),
         title: "Get Low Stock Products",
-        description: "List the products that are low, out, or need counting, with their stock and reorder level. Use for 'what is running out?' or 'what should I order?'. With show 'all' it lists every product, also to find a product's exact name.",
+        description: "Show the products that are running out, the most urgent first, with their stock, reorder level and status. Opens a screen, so don't repeat its list: say in one sentence what to do first. Use for 'what is running out?' or 'what should I order?'. With show 'all' it lists every product, and search finds one by part of its name.",
+        _meta: { ui: { resourceUri: STOCK_TABLE_URI } },
         inputSchema: stock.stockListInput,
         outputSchema: stockListOutput,
         annotations: READ_ONLY,
@@ -528,6 +530,20 @@ const handler = createMcpHandler(
         annotations: REPLACES,
       },
       async (input, ctx) => confirmedChange(tenant, ctx, "set_reorder_level", input, catalog.setReorderLevel, catalog.reorderLevelText)
+    );
+
+    server.registerTool(
+      "open_reorder_form",
+      {
+        ...needs("open_reorder_form"),
+        title: "Open Reorder Form",
+        description: "Open a form to order ONE product, with a suggested quantity and the usual supplier filled in. Use for 'I want to order sugar' or 'how much sugar should I order?', when the user hasn't said a quantity. It saves nothing: the user checks the form and saves it there. If they already said the quantity, use create_purchase_order.",
+        inputSchema: reorderFormInput,
+        outputSchema: reorderFormOutput,
+        _meta: { ui: { resourceUri: REORDER_FORM_URI } },
+        annotations: READ_ONLY,
+      },
+      async (input) => toolResult(tenant, "open_reorder_form", () => openReorderForm(tenant, input), reorderFormText)
     );
 
     server.registerTool(

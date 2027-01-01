@@ -48,7 +48,8 @@ export const STOCK = `
   SELECT p.product_id::float8 AS id, p.name AS product, p.unit, p.reorder_level::float8 AS "reorderLevel", s.name AS supplier,
          coalesce(m.total, 0)::float8 AS stock, coalesce(r.total, 0)::float8 AS pending,
          CASE WHEN coalesce(m.total, 0) < 0 THEN 'count_needed' WHEN coalesce(m.total, 0) = 0 THEN 'out'
-              WHEN m.total <= p.reorder_level THEN 'low' ELSE 'ok' END AS status
+              WHEN m.total * 3 <= p.reorder_level THEN 'critical' WHEN m.total <= p.reorder_level THEN 'low'
+              WHEN m.total <= p.reorder_level * 1.25 THEN 'near' ELSE 'ok' END AS status
   FROM products p
   LEFT JOIN suppliers s ON s.org_id = p.org_id AND s.supplier_id = p.supplier_id
   LEFT JOIN (SELECT product_id, sum(quantity) AS total FROM stock_movements WHERE org_id = $1 GROUP BY product_id) m ON m.product_id = p.product_id

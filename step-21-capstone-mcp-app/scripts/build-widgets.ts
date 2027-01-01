@@ -9,7 +9,7 @@ import react from "@vitejs/plugin-react";
 import { build } from "vite";
 import { viteSingleFile } from "vite-plugin-singlefile";
 
-const WIDGETS: string[] = []; // the folders in widgets/ that hold a screen
+const WIDGETS: string[] = ["stock-table", "reorder-form"]; // the folders in widgets/ that hold a screen
 const root = join(import.meta.dirname, "..", "widgets");
 
 for (const name of WIDGETS) {

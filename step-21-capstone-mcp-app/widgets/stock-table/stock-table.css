@@ -1,0 +1,23 @@
+/* One card for each product: its name and status, then the number that matters, big. */
+h1 { font-size: 17px; }
+.search { display: flex; gap: 8px; margin: 10px 0; }
+/* 16px, or a phone zooms in when the field is tapped. */
+.search input { font-size: 16px; min-width: 0; }
+.search input, button { min-height: 44px; }
+.products { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.product { border: 1px solid var(--line); border-radius: var(--border-radius-md, 8px); }
+.product summary { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: baseline; padding: 10px 12px; color: var(--text); list-style: none; }
+.product summary::-webkit-details-marker { display: none; }
+.product summary:hover { background: var(--row); }
+.name { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.left { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.reorder { text-align: right; }
+/* A small arrow says that the card opens. */
+.reorder::after { content: " ▾"; }
+details[open] .reorder::after { content: " ▴"; }
+.status { justify-self: end; font-size: 13px; font-weight: 600; border: 1px solid currentColor; border-radius: 99px; padding: 1px 9px; white-space: nowrap; }
+.status.urgent { color: var(--danger); }
+.status.warning { color: var(--color-text-warning, light-dark(#8a5300, #f0b429)); }
+.status.calm { color: var(--muted); font-weight: 500; }
+.more { border-top: 1px solid var(--line); padding: 8px 12px; }
+.more p { margin: 2px 0; }

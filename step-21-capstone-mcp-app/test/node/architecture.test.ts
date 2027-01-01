@@ -81,6 +81,11 @@ describe("one way into the database", () => {
     for (const file of files) expect(await readFile(join(SRC, "..", "widgets", file), "utf8"), file).not.toMatch(/dangerouslySetInnerHTML|innerHTML|insertAdjacentHTML|document\.write/);
   });
 
+  it("no screen submits a form: the frame it runs in may block that without a word", async () => {
+    const files = (await readdir(join(SRC, "..", "widgets"), { recursive: true })).filter((f) => f.endsWith(".tsx"));
+    for (const file of files) expect(await readFile(join(SRC, "..", "widgets", file), "utf8"), file).not.toMatch(/onSubmit|type="submit"/);
+  });
+
   it("only src/security/audit.ts writes to the audit log, and nothing changes or deletes a line", async () => {
     const all = await sources();
     expect(all.filter(({ text }) => text.includes("INSERT INTO audit_log")).map((s) => s.file)).toEqual(["security/audit.ts"]);

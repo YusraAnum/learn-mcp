@@ -106,7 +106,7 @@ describe("what the model can reach", () => {
     expect(names(tools)).toEqual([
       "approve_purchase_order", "cancel_order_remainder", "create_purchase_order", "decide_stock_request", "get_low_stock_products", "get_purchase_order", "get_stock_level",
       "invite_member", "list_audit_log", "list_company_members", "list_my_companies", "list_purchase_orders", "list_stock_history", "list_stock_requests",
-      "list_suppliers", "receive_goods", "record_daily_sales", "remove_member", "request_stock_adjustment", "save_product", "save_supplier", "set_reorder_level", "whoami",
+      "list_suppliers", "open_reorder_form", "receive_goods", "record_daily_sales", "remove_member", "request_stock_adjustment", "save_product", "save_supplier", "set_reorder_level", "whoami",
     ]);
     expect(names(tools.filter((t: Tool) => !t.annotations.readOnlyHint))).toEqual([
       "approve_purchase_order", "cancel_order_remainder", "create_purchase_order", "decide_stock_request", "invite_member", "receive_goods", "record_daily_sales",

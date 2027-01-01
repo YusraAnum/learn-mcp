@@ -70,7 +70,11 @@ export function useToolApp<Data>(name: string): ToolApp<Data> {
       const result = await app.callServerTool({ name: tool, arguments: args });
       const ask = (result.structuredContent as { confirmation?: { question: string; token: string } } | undefined)?.confirmation;
       if (result.isError && ask) throw new ConfirmationNeeded(ask.question, ask.token);
-      if (result.isError || !result.structuredContent) throw new ToolRefused(resultText(result) || "The server gave no answer.");
+      if (result.isError || !result.structuredContent) {
+        // The tool's name at the front helps a model, not the person reading this.
+        const text = resultText(result);
+        throw new ToolRefused((text.startsWith(`${tool}: `) ? text.slice(tool.length + 2) : text) || "The server gave no answer.");
+      }
       return result.structuredContent as Result;
     },
     async tellModel(text: string) {

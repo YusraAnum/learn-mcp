@@ -30,6 +30,7 @@ export const TOOL_SCOPES: Record<string, string> = {
   list_suppliers: READ,
   list_purchase_orders: READ,
   get_purchase_order: READ,
+  open_reorder_form: READ, // it saves nothing
 
   record_daily_sales: WRITE,
   receive_goods: WRITE,

@@ -53,7 +53,7 @@ describe("more is sold than the record has (decision 11)", () => {
     expect(sent.change).toBe(8);
     expect(await sugar()).toMatchObject({ stock: -5, pending: 8 }); // nothing yet
     await ok(boss, "decide_stock_request", { request: sent.request, decision: "approve" });
-    expect(await sugar()).toMatchObject({ stock: 3, pending: 0, status: "low" });
+    expect(await sugar()).toMatchObject({ stock: 3, pending: 0, status: "critical" });
     expect((await entries()).map((e) => [e.kind, e.change])).toEqual([["count_difference", 8], ["sold", -15], ["count_difference", 10]]);
   });
 });
@@ -111,9 +111,11 @@ describe("the day's sales (decisions 3 and 6)", () => {
 
 describe("what is running out (decision 4)", () => {
   it("is low at the reorder level, 15 × 2 + 15 = 45, and not above it", async () => {
-    await ok(helper, "receive_goods", { items: [{ product: "sugar", quantity: 36 }] });
-    expect(await sugar()).toMatchObject({ stock: 46, reorderLevel: 45, status: "ok" });
-    expect((await ok(helper, "get_low_stock_products")).products).toEqual([]);
+    await ok(helper, "receive_goods", { items: [{ product: "sugar", quantity: 47 }] });
+    expect(await sugar()).toMatchObject({ stock: 57, reorderLevel: 45, status: "ok" });
+    expect(await ok(helper, "get_low_stock_products")).toMatchObject({ products: [], counts: { low: 0, near: 0, all: 1 } });
+    await ok(helper, "record_daily_sales", sales(11));
+    expect(await sugar()).toMatchObject({ stock: 46, status: "near" });
     await ok(helper, "record_daily_sales", sales(1));
     expect((await ok(helper, "get_low_stock_products")).products).toMatchObject([{ product: "Sugar", stock: 45, status: "low", supplier: "Grocer" }]);
   });
@@ -121,9 +123,73 @@ describe("what is running out (decision 4)", () => {
   it("lists every product in pages, without missing one", async () => {
     for (const name of ["Chips", "Milk"]) await ok(boss, "save_product", { name, unit: "packets" });
     const first = await ok(helper, "get_low_stock_products", { show: "all", limit: 2 });
-    expect(first).toMatchObject({ total: 3, nextAfter: "Milk" });
+    expect(first.total).toBe(3);
     const second = await ok(helper, "get_low_stock_products", { show: "all", limit: 2, after: first.nextAfter });
     expect([...first.products, ...second.products].map((p: { product: string }) => p.product)).toEqual(["Chips", "Milk", "Sugar"]);
+    expect(second.nextAfter).toBeNull();
+  });
+
+  it("puts the most urgent first (decision 13), in the list, over pages and in a search", async () => {
+    await forTenant(shared(boss.orgId), async (db) => {
+      // [name, stock, reorder level]: Yusra's own example, and one of every other kind.
+      for (const [name, stock, level] of [["Salt", 60, 10], ["Lentils", 12, 10], ["Cooking Oil", 8, 20], ["Cheeni", 16, 45], ["Ghee", 5, 15], ["Milk", 0, 20], ["Tea", -5, 10]] as const) {
+        const [{ id }] = await db.query<{ id: string }>("INSERT INTO products (org_id, name, unit, reorder_level) VALUES ($1, $2, 'packets', $3) RETURNING product_id AS id", [boss.orgId, name, level]);
+        if (stock !== 0) await db.query("INSERT INTO stock_movements (org_id, product_id, kind, quantity, happened_on, entered_by) VALUES ($1, $2, 'count_difference', $3, '2026-12-01', 'x')", [boss.orgId, id, stock]);
+      }
+    }, { write: true });
+    // Sugar, from the setup, has 10 of 45.
+    const order = ["Tea count_needed", "Milk out", "Sugar critical", "Ghee critical", "Cheeni low", "Cooking Oil low", "Lentils near", "Salt ok"];
+    const seen: string[] = [];
+    let after: string | null | undefined;
+    do {
+      const page = await ok(helper, "get_low_stock_products", { show: "all", limit: 3, ...(after && { after }) });
+      seen.push(...page.products.map((p: { product: string; status: string }) => `${p.product} ${p.status}`));
+      expect(page.counts).toEqual({ low: 6, near: 1, all: 8 });
+      after = page.nextAfter;
+    } while (after);
+    expect(seen).toEqual(order);
+    expect((await ok(helper, "get_low_stock_products")).total).toBe(7); // all but the salt
+    expect((await ok(helper, "get_low_stock_products", { show: "all", search: "EE" })).products.map((p: { product: string }) => p.product)).toEqual(["Ghee", "Cheeni"]);
+  });
+});
+
+describe("the reorder form (decision 14)", () => {
+  const form = async (args: Record<string, unknown> = {}) => ok(helper, "open_reorder_form", { product: "sugar", ...args });
+  /** Sales on the last days with any, and then the shelf is counted. */
+  const history = (sold: number[], stock: number) =>
+    forTenant(shared(boss.orgId), async (db) => {
+      const add = "INSERT INTO stock_movements (org_id, product_id, kind, quantity, happened_on, entered_by) SELECT org_id, product_id, $2, $3, $4::date - $5::int, 'x' FROM products WHERE org_id = $1";
+      for (const [i, n] of sold.entries()) await db.query(add, [boss.orgId, "sold", -n, today(), i + 1]);
+      await db.query(add, [boss.orgId, "count_difference", stock - 10 + sold.reduce((a, b) => a + b, 0), today(), 0]);
+    }, { write: true });
+
+  it("suggests 15 × 3 − 16 = 29, and saves nothing", async () => {
+    await history([14, 16, 15], 16);
+    expect(await form()).toMatchObject({ stock: 16, reorderLevel: 45, dailySales: 15, onOrder: 0, days: 3, suggested: 29, supplier: "Grocer", suppliers: ["Grocer"] });
+    expect(await form({ days: 7 })).toMatchObject({ suggested: 89 });
+    expect((await ok(boss, "list_purchase_orders")).orders).toEqual([]);
+  });
+
+  it("takes off what is already ordered, until the order is closed", async () => {
+    await history([15], 16);
+    const { order } = await ok(helper, "create_purchase_order", { supplier: "grocer", items: [{ product: "sugar", quantity: 20 }] });
+    expect(await form()).toMatchObject({ onOrder: 20, suggested: 9 });
+    await ok(boss, "approve_purchase_order", { order, decision: "approve" });
+    await ok(helper, "receive_goods", { order, items: [{ product: "sugar", quantity: 5 }] });
+    expect(await form()).toMatchObject({ stock: 21, onOrder: 15, suggested: 9 });
+    await ok(boss, "cancel_order_remainder", { order });
+    expect(await form()).toMatchObject({ onOrder: 0, suggested: 24 });
+  });
+
+  it("suggests nothing without sales, or when there is enough, and says why", async () => {
+    expect(await form()).toMatchObject({ dailySales: null, suggested: null, why: expect.stringMatching(/no sales of this product/) });
+    await history([2], 10);
+    expect(await form()).toMatchObject({ suggested: null, why: expect.stringMatching(/lasts 3 days/) });
+  });
+
+  it("counts stock below zero as none, and says to count first", async () => {
+    await history([14], -5);
+    expect(await form()).toMatchObject({ stock: -5, suggested: 42, why: expect.stringMatching(/count the shelf first/) });
   });
 });
 

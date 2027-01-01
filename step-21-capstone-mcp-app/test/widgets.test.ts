@@ -1,13 +1,56 @@
-// The parts every screen is built from are checked here as screens are added.
-// For now no tool has one, and the server must not claim otherwise.
-import { expect, it } from "vitest";
-import { rpc, signUpAndConnect } from "./helpers/mcp-client";
+// The screens (MCP Apps), as a host sees them: the link on the tool, the ui://
+// resource behind it, and the answer the screen is filled with.
+import { beforeAll, describe, expect, it } from "vitest";
+import { postMcp, rpc, signUpAndConnect, type SignedIn } from "./helpers/mcp-client";
 
-it("every tool that names a screen names one that exists", async () => {
-  const { token } = await signUpAndConnect();
-  const { tools } = await rpc(token, "tools/list");
-  for (const tool of tools as { name: string; _meta?: { ui?: { resourceUri?: string } } }[]) {
-    const uri = tool._meta?.ui?.resourceUri;
-    if (uri) expect((await rpc(token, "resources/read", { uri })).contents, tool.name).toHaveLength(1);
+const SCREENS = {
+  get_low_stock_products: "ui://stockroom/stock-table-v1.html",
+  open_reorder_form: "ui://stockroom/reorder-form-v1.html",
+};
+
+let user: SignedIn;
+beforeAll(async () => {
+  user = await signUpAndConnect();
+});
+
+describe("a tool with a screen", () => {
+  for (const [tool, uri] of Object.entries(SCREENS)) {
+    it(`${tool} names a screen that exists`, async () => {
+      const { tools } = await rpc(user.token, "tools/list");
+      expect(tools.find((t: { name: string }) => t.name === tool)._meta.ui.resourceUri).toBe(uri);
+      const { contents } = await rpc(user.token, "resources/read", { uri });
+      expect(contents).toHaveLength(1);
+      // Hosts show the file as a screen only with this exact type.
+      expect(contents[0]).toMatchObject({ uri, mimeType: "text/html;profile=mcp-app" });
+    });
+
+    it(`${uri} is one file that loads nothing from outside`, async () => {
+      const { contents } = await rpc(user.token, "resources/read", { uri });
+      const html: string = contents[0].text;
+      expect(html).toContain('<div id="root">');
+      // The tags of the page itself: strip the inlined code before looking.
+      const tags = html.replace(/<script[^>]*>[\s\S]*?<\/script>/g, (s) => s.slice(0, s.indexOf(">") + 1)).replace(/<style[^>]*>[\s\S]*?<\/style>/g, "");
+      expect(tags).not.toMatch(/\b(?:src|href)=/);
+      expect(contents[0]._meta.ui.csp).toBeUndefined();
+    });
   }
+
+  it("follows the chat's light or dark theme, not the computer's", async () => {
+    for (const uri of Object.values(SCREENS)) {
+      const { contents } = await rpc(user.token, "resources/read", { uri });
+      expect(contents[0].text).toContain("light-dark(");
+      expect(contents[0].text).not.toContain("--lightningcss-");
+    }
+  });
+
+  it("still answers in text, for a client that shows no screens", async () => {
+    const result = await rpc(user.token, "tools/call", { name: "get_low_stock_products", arguments: {} });
+    expect(result.content[0].text).toBe("Nothing is low. The shop has 0 product(s).");
+    expect(result.structuredContent).toMatchObject({ products: [], total: 0 });
+  });
+
+  it("gives no screen to a caller who isn't signed in", async () => {
+    const res = await postMcp({ jsonrpc: "2.0", id: 1, method: "resources/read", params: { uri: SCREENS.get_low_stock_products } });
+    expect(res.status).toBe(401);
+  });
 });

@@ -24,3 +24,18 @@ export const supplierListOutput = z.object({
   suppliers: z.array(z.object({ name: z.string(), phone: z.string().nullable(), products: z.number().int() })),
 });
 export type SupplierList = z.infer<typeof supplierListOutput>;
+
+export const reorderFormOutput = z.object({
+  product: z.string(),
+  unit: z.string(),
+  stock: z.number(),
+  reorderLevel: z.number(),
+  dailySales: z.number().nullable().describe("The average of the last days with recorded sales. null: none recorded."),
+  onOrder: z.number().describe("Ordered or waiting for approval, and not here yet."),
+  days: z.number().int().describe("How many days the suggestion is for."),
+  suggested: z.number().nullable().describe("null: nothing to suggest. why says the reason."),
+  why: z.string(),
+  supplier: z.string().nullable().describe("The usual one."),
+  suppliers: z.array(z.string()),
+});
+export type ReorderForm = z.infer<typeof reorderFormOutput>;

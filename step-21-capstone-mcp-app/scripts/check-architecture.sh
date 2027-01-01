@@ -60,7 +60,7 @@ rule "2b. Only src/state/index.ts picks a Durable Object" "USER_STATE" 'src/stat
 rule "3a. Only src/auth/auth.ts reads the sign-in key" "\.BETTER_AUTH_SECRET|\[${Q}BETTER_AUTH_SECRET" 'src/auth/auth\.ts:' src
 rule "3b. Only src/security/confirm.ts reads the confirmation key" "\.CONFIRMATION_KEY|\[${Q}CONFIRMATION_KEY" 'src/security/confirm\.ts:' src
 rule "3c. Only src/db.ts reads a connection string" "\.connectionString" 'src/db\.ts:' src
-rule "4a. Screens take only the *-output.ts files from the server" "from ${Q}(\.\./)+src/" '' widgets # no screen yet: nothing is allowed
+rule "4a. Screens take only the *-output.ts files from the server" "from ${Q}(\.\./)+src/" "widgets/[^:]+:[0-9]+:.*from ${Q}(\.\./)+src/tools/[a-z-]+-output(\.ts)?${Q}" widgets
 rule "4b. Nothing imports src/index.ts" "from ${Q}(\.\./|\./)+(src/)?index(\.ts)?${Q}" '' src widgets
 rule "5. No tool takes a company or user ID as input" "(orgId|org_id|userId|user_id|tenantId|tenant_id|tenant)${Q}?[[:space:]]*:[[:space:]]*z\." '' src/tools
 

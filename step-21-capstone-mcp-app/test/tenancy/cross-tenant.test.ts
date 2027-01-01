@@ -101,6 +101,7 @@ const readCalls: [string, Record<string, unknown>][] = [
 /** These name a product, so each company asks for its own. */
 const namedCalls = (product: string): [string, Record<string, unknown>][] => [
   ["get_stock_level", { product }],
+  ["open_reorder_form", { product }],
   ["list_stock_history", { product }],
 ];
 /** Every write that names something, here something of Bob's. Group 6 tries them as Alice. */
