@@ -12,6 +12,7 @@ h1 { font-size: 17px; }
 .name { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
 .left { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .reorder { text-align: right; }
+.ordered { grid-column: 1 / -1; }
 /* A small arrow says that the card opens. */
 .reorder::after { content: " ▾"; }
 details[open] .reorder::after { content: " ▴"; }

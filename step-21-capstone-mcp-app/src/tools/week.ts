@@ -7,7 +7,7 @@ import { DATA_NOTICE, quoted } from "../security/text";
 import type { TenantContext } from "../tenant/context";
 import { readOpenOrders } from "./purchase-orders";
 import { listRequests, listStock, stockListInput } from "./stock";
-import { amount, num, STOCK, today } from "./stock-store";
+import { amount, num, ORDERED_RULE, orderedWords, STOCK, today } from "./stock-store";
 import type { Week } from "./week-output";
 
 /** The longest list in any part. */
@@ -82,10 +82,10 @@ export function weekText({ from, to, sales, low, goods, orders }: Week): string 
   return [
     `The shop from ${from} to ${to}, in quantities. The app holds no prices, so it can't say anything about revenue or profit.`,
     `Sold (recorded on ${sales.daysRecorded} of 7 days): ${list(sold, "nothing recorded")}${sales.more > 0 ? `\n- and ${sales.more} more products` : ""}`,
-    `Low or to be counted: ${low.counts.low} of ${low.counts.all} products${list(low.products.slice(0, 5).map((p) => `${quoted(p.product)}: ${num(p.stock)}, reorder level ${num(p.reorderLevel)} (${p.status.replace("_", " ")})`), "")}`,
+    `Low or to be counted: ${low.counts.low} of ${low.counts.all} products${list(low.products.slice(0, 5).map((p) => `${quoted(p.product)}: ${num(p.stock)}, reorder level ${num(p.reorderLevel)} (${p.status.replace("_", " ")})${p.openOrders.length === 0 ? "" : `. ${orderedWords(p)}`}`), "")}${low.products.some((p) => p.openOrders.length > 0) ? ORDERED_RULE : ""}`,
     `Received: ${list(goods.received.map((g) => `${amount(g.quantity, g.unit, g.product)}${g.supplier === null ? "" : ` from ${quoted(g.supplier)}`}`), "nothing")}`,
     `Damaged: ${list(goods.damaged.map((g) => amount(g.quantity, g.unit, g.product)), "nothing approved")}`,
     `Stock requests that wait for a manager: ${goods.pending.length}${goods.morePending ? " or more" : ""}`,
-    `Orders: ${c.waiting} wait for approval, ${c.approved} approved, ${c.partiallyReceived} partly received, ${c.late} late${list(orders.open.filter((o) => o.late).map((o) => `order ${o.order} to ${quoted(o.supplier)} was expected on ${o.expectedOn}`), "")}`,
+    `Orders: ${c.waiting} wait for approval, ${c.approved} approved, ${c.partiallyReceived} partly received, ${c.late} late${list(orders.open.map((o) => `order ${o.order} to ${quoted(o.supplier)}, ${o.late ? `late, was expected on ${o.expectedOn}` : o.status === "waiting" ? "waits for approval" : "on its way"}: ${o.items.map((i) => amount(i.stillToCome || i.quantity, i.unit, i.product)).join(", ")}`), "")}`,
   ].join("\n") + DATA_NOTICE;
 }

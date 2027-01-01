@@ -78,6 +78,9 @@ export default defineConfig({
           name: "node",
           include: ["test/node/**/*.test.ts"],
           environment: "node",
+          // The same time as above: these use the test Postgres too.
+          testTimeout: 30_000,
+          hookTimeout: 30_000,
         },
       },
     ],

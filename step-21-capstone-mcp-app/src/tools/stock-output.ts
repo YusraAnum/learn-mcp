@@ -18,6 +18,9 @@ export const stockLine = z.object({
   reorderLevel: z.number(),
   status: z.enum(STOCK_STATUSES),
   pending: z.number().describe("The change that waiting requests would make. Not in stock yet."),
+  openOrders: z
+    .array(z.object({ order: z.number().int(), quantity: z.number().describe("Still to come."), waiting: z.boolean().describe("true: a manager must approve it first.") }))
+    .describe("Goods already ordered and not here yet. Never advise a new order without telling the user about these."),
   supplier: z.string().nullable(),
 });
 export type StockLine = z.infer<typeof stockLine>;

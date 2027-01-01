@@ -7,7 +7,7 @@
 import { useState } from "react";
 import type { StockLine, StockList } from "../../src/tools/stock-output.ts";
 import { Footer } from "../library/Form.tsx";
-import { quantity } from "../library/format.ts";
+import { ordered, quantity } from "../library/format.ts";
 import { Message, Screen } from "../library/Screen.tsx";
 import { useToolApp } from "../library/use-tool-app.ts";
 
@@ -32,6 +32,7 @@ function Product({ line }: { line: StockLine }) {
           <span className={`status ${tone}`}>{word}</span>
           <span><strong className="left">{quantity(line.stock)}</strong> {line.unit}</span>
           <span className="reorder muted">Reorder at {quantity(line.reorderLevel)}</span>
+          {line.openOrders.map((o) => <span className="ordered muted" key={o.order}>{ordered(o, line.unit)}</span>)}
         </summary>
         <div className="more muted">
           {line.status === "count_needed" && <p>More was sold than the record had. Count the shelf.</p>}

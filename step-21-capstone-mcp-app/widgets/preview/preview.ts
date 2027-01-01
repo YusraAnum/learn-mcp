@@ -17,13 +17,13 @@ import type { Week } from "../../src/tools/week-output.ts";
 const query = new URLSearchParams(location.search);
 const wanted = query.get("case");
 
-const line = (product: string, unit: string, stock: number, reorderLevel: number, status: StockLine["status"], pending = 0): StockLine => ({ product, unit, stock, reorderLevel, status, pending, supplier: "Sample Grocery Traders" });
+const line = (product: string, unit: string, stock: number, reorderLevel: number, status: StockLine["status"], pending = 0, openOrders: StockLine["openOrders"] = []): StockLine => ({ product, unit, stock, reorderLevel, status, pending, openOrders, supplier: "Sample Grocery Traders" });
 // One name is HTML on purpose: it must show as text. The server sends them in this order.
 const products = [
   line("Tea 500 g", "packets", -5, 10, "count_needed"),
-  line("Milk 1 litre", "packets", 0, 20, "out"),
+  line("Milk 1 litre", "packets", 0, 20, "out", 0, [{ order: 101, quantity: 40, waiting: true }]),
   line("Ghee 1 kg", "packets", 5, 15, "critical", -2),
-  line("Sugar 1 kg", "packets", 16, 45, "low"),
+  line("Sugar 1 kg", "packets", 16, 45, "low", 0, [{ order: 100, quantity: 32, waiting: false }]),
   line("Cooking oil 1 litre", "bottles", 8, 20, "low"),
   line("Lentils, the red ones that are sold by weight", "kg", 11.25, 10, "near"),
   line("<b>Chips</b>", "packets", 53, 15, "ok"),

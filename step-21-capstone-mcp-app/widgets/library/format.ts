@@ -30,3 +30,6 @@ export function change(now: number, before: number): string {
   if (Math.abs(percent) < 0.05) return "no change";
   return `${percent > 0 ? "▲" : "▼"} ${Math.abs(percent).toFixed(1)}%`;
 }
+
+/** What is already ordered, so that nobody orders it twice. */
+export const ordered = (o: { order: number; quantity: number; waiting: boolean }, unit: string) => `${quantity(o.quantity)} ${unit} ${o.waiting ? "wait for approval in" : "on the way in"} order ${o.order}`;

@@ -4,10 +4,10 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { postMcp, rpc, signUpAndConnect, type SignedIn } from "./helpers/mcp-client";
 
 const SCREENS = {
-  get_low_stock_products: "ui://stockroom/stock-table-v1.html",
+  get_low_stock_products: "ui://stockroom/stock-table-v2.html",
   open_reorder_form: "ui://stockroom/reorder-form-v1.html",
   get_purchase_order: "ui://stockroom/order-card-v1.html",
-  show_week_dashboard: "ui://stockroom/week-v1.html",
+  show_week_dashboard: "ui://stockroom/week-v2.html",
 };
 
 let user: SignedIn;

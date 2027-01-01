@@ -393,7 +393,7 @@ const handler = createMcpHandler(
       {
         ...needs("get_low_stock_products"),
         title: "Get Low Stock Products",
-        description: "Show the products that are running out, the most urgent first, with their stock, reorder level and status. Opens a screen, so don't repeat its list: say in one sentence what to do first. Use for 'what is running out?' or 'what should I order?'. With show 'all' it lists every product, and search finds one by part of its name.",
+        description: "Show the products that are running out, the most urgent first, with their stock, reorder level, status and what is already ordered. Opens a screen, so don't repeat its list: say in one sentence what to do first. If a product is already in an open order, name that order and don't advise a new one. Use for 'what is running out?' or 'what should I order?'. With show 'all' it lists every product, and search finds one by part of its name.",
         _meta: { ui: { resourceUri: STOCK_TABLE_URI } },
         inputSchema: stock.stockListInput,
         outputSchema: stockListOutput,
@@ -579,7 +579,7 @@ const handler = createMcpHandler(
       {
         ...needs("show_week_dashboard"),
         title: "Show Week Dashboard",
-        description: "Show how the shop did in the last 7 days on one screen: what was sold, what is low, what came and what was damaged, and the open and late orders. Use for 'how was this week?' or 'give me an overview of the shop'. Opens a screen, so don't repeat it: say in one sentence what needs attention first. Quantities only: the app has no prices, so never speak of revenue or profit. For only what is running out, use get_low_stock_products.",
+        description: "Show how the shop did in the last 7 days on one screen: what was sold, what is low, what came and what was damaged, and the open and late orders. Use for 'how was this week?' or 'give me an overview of the shop'. Opens a screen, so don't repeat it: say in one sentence what needs attention first. If a low product is already in an open order, name that order and don't advise a new one. Quantities only: the app has no prices, so never speak of revenue or profit. For only what is running out, use get_low_stock_products.",
         inputSchema: weekInput,
         outputSchema: weekOutput,
         _meta: { ui: { resourceUri: WEEK_URI } },
@@ -607,7 +607,7 @@ const handler = createMcpHandler(
       {
         ...needs("create_purchase_order"),
         title: "Create Purchase Order",
-        description: "Write an order to one supplier: 'order 30 sugar from the grocery supplier'. It waits for a manager's approval, and nothing is sent to the supplier. One call for each supplier.",
+        description: "Write an order to one supplier: 'order 30 sugar from the grocery supplier'. It waits for a manager's approval, and nothing is sent to the supplier. One call for each supplier. If a product is already in an open order, tell the user that order's number and ask first.",
         inputSchema: orders.createOrderInput,
         outputSchema: purchaseOrder,
         annotations: ADDS,

@@ -2,7 +2,7 @@
 
 The app's name is `moiz-stockroom-inventory`. Its Worker is `learn-mcp-step-21`, as the bootcamp asks.
 
-Live `/mcp` URL: not deployed yet
+Live `/mcp` URL: https://learn-mcp-step-21.learn-mcp-4.workers.dev/mcp
 
 **Who did what.** The client interview, its questions, the product choice and the design decisions are Yusra's, who designed and directed this app and reviews every change. The code is written with Claude, as the bootcamp asks.
 
@@ -14,8 +14,8 @@ Live `/mcp` URL: not deployed yet
 - **1 January 2027, the second screen.** The reorder form opens with `open_reorder_form`, for one product, and saves through `create_purchase_order`. Looked at in the preview at phone width: a changed quantity, an empty form, a product without sales, and a lost connection.
 - **Roles:** the shop's manager is `admin` and staff are `member`, the two roles the sign-in database already has.
 - **Events and the Workflow come back with the two extras (prompt 6),** taken from step 20 and adapted to stock, so no unused code waits here until then.
-- **Resources:** a new D1 database, `learn-mcp-step-21-auth`, for sign-in. A new Neon project, `moiz-stockroom-inventory` (Ohio, Postgres 18), for the shop's data, with all five migrations applied and no problem found by the role check. The Worker reaches it through its own Hyperdrive config, `learn-mcp-step-21`, with query caching off. Not deployed yet. Nothing is shared with step 20, which stays as it was.
-- **Checks:** 274 tests pass, and the typecheck, build and architecture check pass.
+- **Resources:** a new D1 database, `learn-mcp-step-21-auth`, for sign-in. A new Neon project, `moiz-stockroom-inventory` (Ohio, Postgres 18), for the shop's data, with all eight migrations applied and no problem found by the role check. The Worker reaches it through its own Hyperdrive config, `learn-mcp-step-21`, with query caching off. First deployed on 1 January 2027. Nothing is shared with step 20, which stays as it was.
+- **Checks:** 275 tests pass, and the typecheck, build and architecture check pass.
 
 ## Design decisions
 
@@ -68,6 +68,10 @@ How the code does decision 18: `set_reorder_level` takes the two numbers, and th
 19. **A suggested order covers the supplier's delivery time and a safety buffer, not a fixed 3 days.** Example: a bakery uses 3 bags of flour a day and its supplier comes every 7 days. An order for 3 days is 9 bags, so the last 4 days would have no flour. With 7 + 3 = 10 days it is 30 bags. The quantity is worked out from the product's average daily use and the delivery time. The buffer is 3 days by default, and the owner can change it. The stock that exists and the goods already ordered are taken off. The owner approves the final order. Why: there is still stock when the supplier is late.
 
 How the code does decision 19: the buffer is one number for the whole shop, set with `set_buffer_days` (owner only, it asks first) and shown to everyone by `get_shop_settings`. Each change is a row in `buffer_changes` (migration 0008) with who and when, and the newest row is the setting in use. Chosen by Claude, to be agreed: what is taken off is the stock that will be left when the goods arrive, not the stock of today. With 21 bags on the shelf, all 21 are used in the 7 days of waiting, so the suggestion stays 30. Taking off the 21 of today would give 9, the same gap as before. For sugar (16 left, 15 a day, 2 days) the suggestion is now 15 × 5 − 0 = 75. Without a delivery time, only the buffer days count. This replaces the 3 days in decisions 14, 15 and 18.
+
+20. **The app says what is already ordered, before anyone orders again.** Found in the first test in Claude on 1 January 2027: the dashboard showed order 3 (60 packets of sugar and 40 bottles of oil) waiting for approval, and Claude still advised reordering sugar and oil. Following that would order both twice and leave too much stock. Claude should check the pending order first and say that it already holds the sugar and the oil, so Moiz reviews and approves that order instead of writing a new one.
+
+How the code does decision 20: the text that the model read said only "1 waits for approval", without the goods. Now every stock line carries `openOrders`, the goods still to come with their order number. `get_stock_level`, `get_low_stock_products`, `show_week_dashboard` and `open_reorder_form` all say it, and the stock table and the dashboard show it beside the product. Known limit: the words guide the model and can't force it. The manager's approval stays the real control.
 
 Still the same for every shop: "today" is the day in Pakistan.
 

@@ -6,7 +6,7 @@ import { DATA_NOTICE, quoted } from "../security/text";
 import type { TenantContext } from "../tenant/context";
 import type { ReorderForm } from "./purchase-orders-output";
 import { readBufferDays } from "./shop-settings";
-import { amount, dayCount, findProducts, num, productName, today } from "./stock-store";
+import { amount, dayCount, findProducts, num, orderedWords, productName, today } from "./stock-store";
 
 /** Daily sales are the average of this many days on which the shop recorded sales. */
 const SALES_DAYS = 7;
@@ -32,15 +32,6 @@ export async function readDailySales(db: Db, orgId: string, productIds: number[]
   const rows = await db.query<{ id: number; dailySales: number }>(DAILY_SALES, [orgId, productIds, today()]);
   return new Map(rows.map((r) => [r.id, r.dailySales]));
 }
-
-// Waiting orders count too: they are somebody's plan to buy the same goods.
-const ON_ORDER = `
-  SELECT coalesce(sum(greatest(i.quantity - coalesce(came.total, 0), 0)), 0)::float8 AS "onOrder"
-  FROM purchase_order_items i
-  JOIN purchase_orders o ON o.org_id = i.org_id AND o.order_number = i.order_number
-  CROSS JOIN LATERAL (SELECT sum(m.quantity) AS total FROM stock_movements m
-                      WHERE m.org_id = i.org_id AND m.order_number = i.order_number AND m.product_id = i.product_id) came
-  WHERE i.org_id = $1 AND i.product_id = $2 AND o.status IN ('waiting', 'approved', 'partially_received')`;
 
 interface Situation {
   dailySales: number;
@@ -77,7 +68,8 @@ export async function openReorderForm(tenant: TenantContext, { product, days: wa
   return forTenant(tenant, async (db) => {
     const [p] = await findProducts(db, orgId, [product]);
     const dailySales = (await readDailySales(db, orgId, [p.id])).get(p.id) ?? null;
-    const [{ onOrder }] = await db.query<{ onOrder: number }>(ON_ORDER, [orgId, p.id]);
+    // Waiting orders count too: they are somebody's plan to buy the same goods.
+    const onOrder = p.openOrders.reduce((sum, o) => sum + o.quantity, 0);
     const [{ deliveryDays }] = await db.query<{ deliveryDays: number | null }>(
       'SELECT delivery_days AS "deliveryDays" FROM products WHERE org_id = $1 AND product_id = $2', [orgId, p.id]);
     // Until the next delivery can be here, and some days to spare. A fixed number
@@ -93,6 +85,7 @@ export async function openReorderForm(tenant: TenantContext, { product, days: wa
       : sum.suggested === null ? `No suggestion: there is enough for ${dayCount(days)} after a delivery.`
       : `${dayCount(days)} of sales (${num((dailySales ?? 0) * days)}${split}) − ${num(sum.left)} left when the goods arrive.`,
       ...(deliveryDays === null ? ["The delivery time isn't set, so it isn't counted: a manager can set it with the reorder level."] : []),
+      ...(p.openOrders.length === 0 ? [] : [`Counted as coming: ${orderedWords(p)}. Check it before ordering more.`]),
       ...(p.stock < 0 ? ["The record is below zero, so count the shelf first."] : []),
     ].join(" ");
     const warning = sum === null || sum.missed === 0 ? null

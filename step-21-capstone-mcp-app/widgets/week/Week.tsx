@@ -6,7 +6,7 @@
 // app knows no prices.
 import type { ReactNode } from "react";
 import type { Week as Data } from "../../src/tools/week-output.ts";
-import { dayName, quantity } from "../library/format.ts";
+import { dayName, ordered, quantity } from "../library/format.ts";
 import { Message, Screen } from "../library/Screen.tsx";
 import { useToolApp } from "../library/use-tool-app.ts";
 
@@ -54,13 +54,15 @@ function Sales({ sales }: { sales: Data["sales"] }) {
 }
 
 function Low({ low: { products, counts } }: { low: Data["low"] }) {
+  // Not one that is already on its way.
+  const toOrder = products.find((p) => p.openOrders.length === 0);
   return (
-    <Part title="Low stock" alarm={counts.low > 0 ? `${count(counts.low, "product")} to order or count` : undefined} head={counts.low > 0 ? "" : "Nothing is low"}>
+    <Part title="Low stock" alarm={counts.low > 0 ? `${count(counts.low, "product")} low or to count` : undefined} head={counts.low > 0 ? "" : "Nothing is low"}>
       <ul className="rows">
-        {products.map((p) => <Row key={p.product} name={p.product} value={`${quantity(p.stock)} ${p.unit}`} note={`${STATUS[p.status]} · Reorder at ${quantity(p.reorderLevel)}`} />)}
+        {products.map((p) => <Row key={p.product} name={p.product} value={`${quantity(p.stock)} ${p.unit}`} note={[STATUS[p.status], `Reorder at ${quantity(p.reorderLevel)}`, ...p.openOrders.map((o) => ordered(o, p.unit))].join(" · ")} />)}
       </ul>
       {counts.low + counts.near > products.length && <p className="muted">Ask “what is running out?” for the whole list.</p>}
-      {counts.low > 0 && <p className="muted">To order one, say for example “order {products[0].product}”.</p>}
+      {toOrder && <p className="muted">To order one, say for example “order {toOrder.product}”.</p>}
     </Part>
   );
 }

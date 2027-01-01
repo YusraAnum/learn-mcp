@@ -24,9 +24,9 @@ interface ScreenFile {
   html: string;
 }
 
-export const STOCK_TABLE_URI = "ui://stockroom/stock-table-v1.html";
+export const STOCK_TABLE_URI = "ui://stockroom/stock-table-v2.html";
 export const ORDER_CARD_URI = "ui://stockroom/order-card-v1.html";
-export const WEEK_URI = "ui://stockroom/week-v1.html";
+export const WEEK_URI = "ui://stockroom/week-v2.html";
 export const REORDER_FORM_URI = "ui://stockroom/reorder-form-v1.html";
 
 // Each also needs its name in WIDGETS in scripts/build-widgets.ts.

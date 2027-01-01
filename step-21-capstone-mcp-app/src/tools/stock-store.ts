@@ -37,6 +37,12 @@ export const num = (n: number): string => String(Math.round(n * 1000) / 1000);
 export const dayCount = (n: number): string => `${n} ${n === 1 ? "day" : "days"}`;
 export const amount = (n: number, unit: string, product: string): string => `${num(n)} ${quoted(unit, 20).slice(1, -1)} of ${quoted(product)}`;
 
+/** What is already ordered, so that nobody orders it twice. Empty when nothing is. */
+export const orderedWords = ({ openOrders, unit }: Pick<StockLine, "openOrders" | "unit">): string =>
+  openOrders.map((o) => `${num(o.quantity)} ${quoted(unit, 20).slice(1, -1)} already in order ${o.order}, ${o.waiting ? "which waits for approval" : "on its way"}`).join("; ");
+/** For the model, when something in the answer is already ordered. */
+export const ORDERED_RULE = "\nSome of these are already ordered. Don't advise a second order: tell the user to check that order first.";
+
 /** Turns user IDs into names. Only people of this company are looked up. */
 export async function nameReader(tenant: TenantContext): Promise<(userId: string) => string> {
   const names = new Map((await listCompanyMembers(tenant)).map((m) => [m.userId, m.name]));
@@ -50,7 +56,12 @@ export const STOCK = `
          coalesce(m.total, 0)::float8 AS stock, coalesce(r.total, 0)::float8 AS pending,
          CASE WHEN coalesce(m.total, 0) < 0 THEN 'count_needed' WHEN coalesce(m.total, 0) = 0 THEN 'out'
               WHEN m.total * 3 <= p.reorder_level THEN 'critical' WHEN m.total <= p.reorder_level THEN 'low'
-              WHEN m.total <= p.reorder_level * 1.25 THEN 'near' ELSE 'ok' END AS status
+              WHEN m.total <= p.reorder_level * 1.25 THEN 'near' ELSE 'ok' END AS status,
+         coalesce((SELECT json_agg(json_build_object('order', i.order_number, 'quantity', i.rest, 'waiting', i.waiting) ORDER BY i.order_number) FROM (
+           SELECT i.order_number, o.status = 'waiting' AS waiting, (i.quantity - coalesce((
+                    SELECT sum(c.quantity) FROM stock_movements c WHERE c.org_id = $1 AND c.order_number = i.order_number AND c.product_id = i.product_id), 0))::float8 AS rest
+           FROM purchase_order_items i JOIN purchase_orders o ON o.org_id = i.org_id AND o.order_number = i.order_number
+           WHERE i.org_id = $1 AND i.product_id = p.product_id AND o.status IN ('waiting', 'approved', 'partially_received')) i WHERE i.rest > 0), '[]'::json) AS "openOrders"
   FROM products p
   LEFT JOIN suppliers s ON s.org_id = p.org_id AND s.supplier_id = p.supplier_id
   LEFT JOIN (SELECT product_id, sum(quantity) AS total FROM stock_movements WHERE org_id = $1 GROUP BY product_id) m ON m.product_id = p.product_id

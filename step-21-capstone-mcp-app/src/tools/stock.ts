@@ -10,7 +10,7 @@ import type { TenantContext } from "../tenant/context";
 import { requireAdmin, ToolInputError } from "./errors";
 import { readOrder, stillToCome } from "./purchase-orders";
 import type { Entries, History, RequestList, StockLine, StockList, StockRequest } from "./stock-output";
-import { amount, type Change, day, findProducts, items, type Item, nameReader, nextNumber, num, type Product, productName, quantity, reasonText, STOCK, today, writeStock } from "./stock-store";
+import { amount, type Change, day, findProducts, items, type Item, nameReader, nextNumber, num, ORDERED_RULE, orderedWords, type Product, productName, quantity, reasonText, STOCK, today, writeStock } from "./stock-store";
 
 // --- get_stock_level, get_low_stock_products -----------------------------------
 
@@ -33,7 +33,7 @@ export function stockLevelText(p: StockLine): string {
     near: ` It is getting near the reorder level, ${num(p.reorderLevel)}.`,
     ok: "",
   }[p.status];
-  return `The record shows ${amount(p.stock, p.unit, p.product)}.${note}${waiting}${DATA_NOTICE}`;
+  return `The record shows ${amount(p.stock, p.unit, p.product)}.${note}${waiting}${p.openOrders.length === 0 ? "" : ` Ordered: ${orderedWords(p)}.${ORDERED_RULE}`}${DATA_NOTICE}`;
 }
 
 export const stockListInput = z.object({
@@ -72,8 +72,8 @@ export async function listStock(tenant: TenantContext, { show, supplier, search,
 
 export function stockListText({ products, total, counts, nextAfter }: StockList): string {
   if (products.length === 0) return counts.low + counts.near === 0 ? `Nothing is low. The shop has ${counts.all} product(s).` : "No product matches.";
-  const lines = products.map((p) => `- ${STATUS_WORDS[p.status]}: ${amount(p.stock, p.unit, p.product)}, reorder level ${num(p.reorderLevel)}${p.pending === 0 ? "" : `, ${num(p.pending)} waiting for approval`}`);
-  return `${total} product(s), the most urgent first:\n${lines.join("\n")}${nextAfter === null ? "" : `\nMore: call again with after ${quoted(nextAfter)}.`}${DATA_NOTICE}`;
+  const lines = products.map((p) => `- ${STATUS_WORDS[p.status]}: ${amount(p.stock, p.unit, p.product)}, reorder level ${num(p.reorderLevel)}${p.pending === 0 ? "" : `, a change of ${num(p.pending)} waiting for approval`}${p.openOrders.length === 0 ? "" : `. ${orderedWords(p)}`}`);
+  return `${total} product(s), the most urgent first:\n${lines.join("\n")}${nextAfter === null ? "" : `\nMore: call again with after ${quoted(nextAfter)}.`}${products.some((p) => p.openOrders.length > 0) ? ORDERED_RULE : ""}${DATA_NOTICE}`;
 }
 
 // --- list_stock_history --------------------------------------------------------

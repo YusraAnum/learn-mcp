@@ -109,6 +109,27 @@ describe("the day's sales (decisions 3 and 6)", () => {
   });
 });
 
+describe("what is already ordered (decision 20)", () => {
+  it("is named with its order wherever stock is low, until it has come", async () => {
+    const { order } = await ok(helper, "create_purchase_order", { supplier: "grocer", items: [{ product: "sugar", quantity: 60 }] });
+    const said = async (tool: string, args = {}) => (await callTool(helper, tool, args)).content[0].text as string;
+    for (const [tool, args] of [["get_stock_level", { product: "sugar" }], ["get_low_stock_products", {}], ["show_week_dashboard", {}]] as const) {
+      const text = await said(tool, args);
+      expect(text, tool).toContain(`60 packets already in order ${order}, which waits for approval`);
+      expect(text, tool).toContain("Don't advise a second order");
+    }
+    expect(await said("show_week_dashboard")).toContain(`order ${order} to "Grocer", waits for approval: 60 packets of "Sugar"`);
+    expect(await said("open_reorder_form", { product: "sugar" })).toContain(`already in order ${order}`);
+
+    await ok(boss, "approve_purchase_order", { order, decision: "approve" });
+    await ok(helper, "receive_goods", { order, items: [{ product: "sugar", quantity: 20 }] });
+    expect(await ok(helper, "get_stock_level", { product: "sugar" })).toMatchObject({ stock: 30, openOrders: [{ order, quantity: 40, waiting: false }] });
+    await ok(helper, "receive_goods", { order, items: [{ product: "sugar", quantity: 40 }] });
+    expect(await ok(helper, "get_stock_level", { product: "sugar" })).toMatchObject({ stock: 70, openOrders: [] });
+    expect(await said("get_low_stock_products")).not.toContain("second order");
+  });
+});
+
 describe("what is running out (decision 4)", () => {
   it("is low at the reorder level of 45, and not above it", async () => {
     await ok(helper, "receive_goods", { items: [{ product: "sugar", quantity: 47 }] });
