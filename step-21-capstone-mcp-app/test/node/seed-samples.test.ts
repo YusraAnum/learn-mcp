@@ -22,9 +22,9 @@ const count = async (orgId: string) => {
 
 it("fills a company once, and leaves one that has products alone", async () => {
   expect(await seedShop(client, org, SHOPS.kiryana)).toBe(true);
-  expect(await count(org)).toEqual({ products: 6, entries: 48, sugar: 10 });
+  expect(await count(org)).toEqual({ products: 6, entries: 49, sugar: 10 });
   expect(await seedShop(client, org, SHOPS.bakery)).toBe(false);
-  expect(await count(org)).toEqual({ products: 6, entries: 48, sugar: 10 });
+  expect(await count(org)).toEqual({ products: 6, entries: 49, sugar: 10 });
 });
 
 it("keeps the two sample shops apart, though both sell sugar", async () => {
@@ -32,4 +32,14 @@ it("keeps the two sample shops apart, though both sell sugar", async () => {
   await seedShop(client, other, SHOPS.bakery);
   expect(await count(other)).toEqual({ products: 3, entries: 24, sugar: 241 });
   expect((await count(org)).sugar).toBe(10);
+});
+
+it("gives the dashboard an order that came and one that is late", async () => {
+  await client.query("BEGIN");
+  await client.query("SELECT set_config('app.tenant_id', $1, true)", [org]);
+  const { rows } = await client.query("SELECT order_number AS order, status, expected_on < (now() AT TIME ZONE 'Asia/Karachi')::date AS due FROM purchase_orders ORDER BY 1");
+  const { rows: [{ n }] } = await client.query("SELECT count(*)::int AS n FROM reorder_changes");
+  await client.query("COMMIT");
+  expect(rows).toEqual([{ order: 1, status: "received", due: true }, { order: 2, status: "approved", due: true }, { order: 3, status: "waiting", due: null }]);
+  expect(n).toBe(6);
 });

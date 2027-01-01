@@ -95,13 +95,16 @@ const readCalls: [string, Record<string, unknown>][] = [
   ["get_low_stock_products", { show: "all" }],
   ["list_stock_requests", {}],
   ["list_suppliers", {}],
+  ["get_shop_settings", {}],
   ["list_purchase_orders", {}],
+  ["show_week_dashboard", {}],
   ["get_purchase_order", { order: 1 }],
 ];
 /** These name a product, so each company asks for its own. */
 const namedCalls = (product: string): [string, Record<string, unknown>][] => [
   ["get_stock_level", { product }],
   ["open_reorder_form", { product }],
+  ["get_reorder_settings", { product }],
   ["list_stock_history", { product }],
 ];
 /** Every write that names something, here something of Bob's. Group 6 tries them as Alice. */
@@ -110,7 +113,7 @@ const writeCalls: [string, Record<string, unknown>][] = [
   ["receive_goods", { items: [{ product: `${MARKER} product`, quantity: 1 }] }],
   ["request_stock_adjustment", { product: `${MARKER} product`, kind: "damaged", quantity: 1, reason: "test" }],
   ["create_purchase_order", { supplier: `${MARKER} supplier`, items: [{ product: "alice_marker product", quantity: 1 }] }],
-  ["set_reorder_level", { product: `${MARKER} product`, dailySales: 1, deliveryDays: 1, safetyStock: 1 }],
+  ["set_reorder_level", { product: `${MARKER} product`, reorderLevel: 1, deliveryDays: 1 }],
   ["save_product", { name: "alice_marker product", unit: "packets", supplier: `${MARKER} supplier` }],
   ["approve_purchase_order", { order: 2, decision: "approve" }],
   ["cancel_order_remainder", { order: 2 }],
@@ -120,7 +123,7 @@ const writeCalls: [string, Record<string, unknown>][] = [
 describe("2. every tool, both ways", () => {
   it("the calls below cover every tool the server has", async () => {
     const { tools } = await rpc(alice.token, "tools/list");
-    const covered = new Set([...readCalls.map(([name]) => name), ...namedCalls("").map(([name]) => name), ...writeCalls.map(([name]) => name), "save_supplier", "invite_member", "remove_member"]);
+    const covered = new Set([...readCalls.map(([name]) => name), ...namedCalls("").map(([name]) => name), ...writeCalls.map(([name]) => name), "save_supplier", "set_buffer_days", "invite_member", "remove_member"]);
     expect(tools.map((t: { name: string }) => t.name).sort()).toEqual([...covered].sort());
   });
 
@@ -141,7 +144,7 @@ describe("2. every tool, both ways", () => {
       for (const secret of ["alice_marker", alice.orgId, alice.userId, alice.email]) expect(text, tool).not.toContain(secret);
     }
     expect(JSON.stringify(await callTool(bob, "list_audit_log", { limit: 100 }))).toContain(MARKER);
-    for (const tool of ["get_low_stock_products", "list_stock_requests", "list_suppliers", "list_purchase_orders"]) expect(JSON.stringify(await callTool(bob, tool)), tool).toContain(MARKER);
+    for (const tool of ["get_low_stock_products", "list_stock_requests", "list_suppliers", "list_purchase_orders", "show_week_dashboard"]) expect(JSON.stringify(await callTool(bob, tool)), tool).toContain(MARKER);
   }, 60_000);
 
   it("an invitation stays in the inviter's company", async () => {
@@ -222,7 +225,7 @@ describe("5. naming or switching to another company", () => {
 describe("6. the stock of two shops in the same tables", () => {
   // Carol's rows sit beside Alice's, and her names and numbers are known.
   let carol: SignedIn;
-  const STOCK_TABLES = ["suppliers", "products", "purchase_orders", "purchase_order_items", "stock_requests", "stock_movements"];
+  const STOCK_TABLES = ["suppliers", "products", "purchase_orders", "purchase_order_items", "stock_requests", "stock_movements", "reorder_changes", "buffer_changes"];
   const everything = async (user: SignedIn) =>
     JSON.stringify(await forTenant(shared(user.orgId), async (db) => {
       const rows = [];

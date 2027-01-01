@@ -2,13 +2,17 @@
 //   npm run preview:widgets
 // It shows the built file in a sandboxed frame that may load nothing from
 // outside, and answers its tool calls with made-up data. Never deployed.
-// ?widget=<name> picks the screen. ?case=empty, error, lost or nocalls picks another state.
+// ?widget=<name> picks the screen. ?case=empty, error, lost or nocalls picks another state,
+// and for the order card also member, taken or partial.
 // ?width=340 shows it as narrow as a chat on a phone.
 import { AppBridge, PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge";
+import orderCard from "../dist/order-card.html?raw";
 import reorderForm from "../dist/reorder-form.html?raw";
 import stockTable from "../dist/stock-table.html?raw";
-import type { PurchaseOrder, ReorderForm } from "../../src/tools/purchase-orders-output.ts";
+import week from "../dist/week.html?raw";
+import type { OrderCard, PurchaseOrder, ReorderForm } from "../../src/tools/purchase-orders-output.ts";
 import type { StockLine, StockList } from "../../src/tools/stock-output.ts";
+import type { Week } from "../../src/tools/week-output.ts";
 
 const query = new URLSearchParams(location.search);
 const wanted = query.get("case");
@@ -41,8 +45,8 @@ function stock({ show, search, after }: Record<string, unknown>): StockList {
 function form(): ReorderForm {
   const none = wanted === "empty";
   return {
-    product: "Sugar 1 kg", unit: "packets", stock: 16, reorderLevel: 45, dailySales: none ? null : 15, onOrder: 0, deliveryDays: none ? null : 2, safetyStock: none ? null : 15, days: 3, suggested: none ? null : 60,
-    why: none ? "No suggestion: no sales of this product are recorded yet." : "3 days of sales (45) + safety stock (15) − 0 left when the goods arrive.",
+    product: "Sugar 1 kg", unit: "packets", stock: 16, reorderLevel: 45, dailySales: none ? null : 15, onOrder: 0, deliveryDays: none ? null : 2, days: none ? 3 : 5, suggested: none ? null : 75,
+    why: none ? "No suggestion: no sales of this product are recorded yet." : "5 days of sales (75: 2 days of delivery + 3 spare) − 0 left when the goods arrive.",
     warning: none ? null : "This may run out before the delivery: about 14 packets of sales could be missed.",
     supplier: none ? null : "Sample Grocery Traders", suppliers: ["Sample Dairy", "Sample Grocery Traders", "<b>Snacks</b>"],
   };
@@ -52,7 +56,63 @@ function savedOrder(args: Record<string, unknown>): PurchaseOrder {
   return { order: 7, supplier: String(args.supplier), phone: null, status: "waiting", orderedOn: "2027-01-01", expectedOn: null, receivedOn: null, createdBy: "Sample", decidedBy: null, closedBy: null, items };
 }
 
+// Order 101, Yusra's example. It remembers the decision, like the server.
+let decided: "approved" | "rejected" | null = null;
+function card(): OrderCard {
+  const partial = wanted === "partial";
+  const status = partial ? "partially_received" : (decided ?? "waiting");
+  const item = { product: "Sugar 1 kg", unit: "packets", quantity: 60, received: partial ? 58 : 0, stillToCome: partial ? 2 : 0, cancelled: 0, stock: 16, reorderLevel: 45, dailySales: 15 };
+  return {
+    order: 101, supplier: "Sample Grocery Traders", phone: "0300 0000000", status, orderedOn: "2027-01-01", expectedOn: partial || decided === "approved" ? "2027-01-03" : null, receivedOn: null,
+    createdBy: "Sample Helper", decidedBy: null, closedBy: null, items: [item], likelyOn: status === "waiting" ? "2027-01-03" : null, canDecide: status === "waiting" && wanted !== "member",
+    history: [
+      { event: "written", by: "Sample Helper", at: "2027-01-01", goods: [] },
+      ...(status === "waiting" ? [] : [{ event: decided ?? ("approved" as const), by: "Sample Manager", at: "2027-01-01 14:05", goods: [] }]),
+      ...(partial ? [{ event: "received" as const, by: "Sample Helper", at: "2027-01-03 10:30", goods: [{ product: "Sugar 1 kg", unit: "packets", quantity: 58 }] }] : []),
+    ],
+  };
+}
+function decide({ decision, expectedOn, confirmationToken }: Record<string, unknown>) {
+  const refuse = (text: string, structuredContent?: object) => ({ isError: true, content: [{ type: "text" as const, text }], structuredContent: structuredContent && { ...structuredContent } });
+  if (wanted === "taken" && confirmationToken) decided = "rejected";
+  if (decided) return refuse(`approve_purchase_order: Order 101 is already ${decided}. Nothing was changed.`);
+  const end = decision === "approve" ? `Expected on ${expectedOn}. The server doesn't contact the supplier: you still have to phone.` : "A rejected order can't be approved later.";
+  if (!confirmationToken) return refuse("asked", { confirmation: { token: "sample", question: `Do you really want to ${decision} this order?\nOrder 101 to "Sample Grocery Traders" ("0300 0000000"): waiting, written 2027-01-01\n- 60 packets of "Sugar 1 kg"\n${end}` } });
+  decided = decision === "approve" ? "approved" : "rejected";
+  return answer(card());
+}
+
+// Yusra's examples. ?case=empty: a shop on its first day.
+function dashboard(): Week {
+  const none = wanted === "empty";
+  const sold = (product: string, unit: string, quantity: number, before: number, stock: number, daysLeft: number | null) => ({ product, unit, quantity, before, stock, daysLeft });
+  const sugar = { product: "Sugar 1 kg", unit: "packets" };
+  return {
+    from: "2026-12-26", to: "2027-01-01",
+    sales: none ? { daysRecorded: 0, daysRecordedBefore: 0, products: [], more: 0 } : {
+      daysRecorded: 6, daysRecordedBefore: 7, more: 0,
+      products: [sold("Sugar 1 kg", "packets", 100, 90, 16, 0), sold("Ghee 1 kg", "packets", 40, 45, 5, 0), sold("Cooking oil 1 litre", "bottles", 31, 31, 8, 1), sold("Lentils, the red ones that are sold by weight", "kg", 12.5, 9, 11.25, 5), sold("<b>Chips</b>", "packets", 0, 6, 53, null)],
+    },
+    low: { products: none ? [] : products.slice(0, 6), counts: none ? { low: 0, near: 0, all: 0 } : { low: 5, near: 1, all: 8 } },
+    goods: none ? { received: [], damaged: [], pending: [], morePending: false } : {
+      received: [{ ...sugar, quantity: 28, supplier: "Sample Grocery Traders" }, { product: "Milk 1 litre", unit: "packets", quantity: 20, supplier: null }],
+      damaged: [{ product: "Milk 1 litre", unit: "packets", quantity: 3 }],
+      pending: [{ request: 4, product: "Ghee 1 kg", unit: "packets", kind: "damaged", change: -2, date: "2027-01-01", reason: "The packets got wet", status: "pending", requestedBy: "Sample Helper", decidedBy: null }],
+      morePending: false,
+    },
+    orders: none ? { counts: { waiting: 0, approved: 0, partiallyReceived: 0, late: 0 }, open: [] } : {
+      counts: { waiting: 1, approved: 0, partiallyReceived: 1, late: 1 },
+      open: [
+        { order: 100, supplier: "Sample Grocery Traders", phone: "0300 0000000", status: "partially_received", expectedOn: "2026-12-30", late: true, items: [{ ...sugar, quantity: 60, received: 28, stillToCome: 32 }] },
+        { order: 101, supplier: "Sample Dairy", phone: null, status: "waiting", expectedOn: null, late: false, items: [{ product: "Milk 1 litre", unit: "packets", quantity: 40, received: 0, stillToCome: 0 }] },
+      ],
+    },
+  };
+}
+
 const screens = {
+  week: { html: week, input: {}, result: dashboard },
+  "order-card": { html: orderCard, input: { order: 101 }, result: card },
   "reorder-form": { html: reorderForm, input: { product: "sugar" }, result: form },
   "stock-table": { html: stockTable, input: {}, result: stock },
 };
@@ -69,6 +129,7 @@ bridge.oncalltool = async ({ name, arguments: args }) => {
   if (wanted === "error") return { isError: true, content: [{ type: "text" as const, text: `${name}: The stock database did not answer in time. It may be waking up; try again in a few seconds.` }] };
   if (wanted === "lost") throw new Error("connection lost");
   if (name === "create_purchase_order") return answer(savedOrder(args ?? {}));
+  if (name === "approve_purchase_order") return decide(args ?? {});
   return answer(screen.result(args ?? {}));
 };
 bridge.onupdatemodelcontext = async () => ({});

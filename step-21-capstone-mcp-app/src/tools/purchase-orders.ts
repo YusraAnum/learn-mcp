@@ -4,9 +4,11 @@ import { z } from "zod";
 import { forTenant, type Db } from "../db";
 import { confirmationToken } from "../security/question";
 import { DATA_NOTICE, quoted } from "../security/text";
+import type { Week } from "./week-output";
 import type { TenantContext } from "../tenant/context";
 import { requireAdmin, ToolInputError } from "./errors";
-import { ORDER_STATUSES, type OrderList, type PurchaseOrder } from "./purchase-orders-output";
+import { ORDER_STATUSES, type OrderCard, type OrderList, type PurchaseOrder } from "./purchase-orders-output";
+import { readDailySales } from "./reorder-form";
 import { amount, type Change, findProducts, findSupplier, items, nameReader, nextNumber, num, supplierName, today, writeStock } from "./stock-store";
 
 const ORDERS = `
@@ -92,12 +94,70 @@ export async function listOrders(tenant: TenantContext, { status, supplier, befo
 export const orderListText = ({ orders, more }: OrderList): string =>
   orders.length === 0 ? "No orders match." : `${orders.map(orderText).join("\n")}${more ? `\nOlder orders: call again with before ${orders[orders.length - 1].order}.` : ""}${DATA_NOTICE}`;
 
-export const getOrderInput = z.object({ order: z.number().int().positive().describe("The order's number.") });
-export async function getOrder(tenant: TenantContext, { order }: z.infer<typeof getOrderInput>): Promise<PurchaseOrder> {
-  const found = await forTenant(tenant, (db) => readOrder(db, tenant.orgId, order));
-  return named(found, await nameReader(tenant));
+/** What isn't finished yet, for the dashboard: late ones first, then those that wait for approval. */
+export async function readOpenOrders(db: Db, orgId: string, today: string, limit: number): Promise<Week["orders"]> {
+  const late = `(status IN ('approved', 'partially_received') AND "expectedOn" < $2)`;
+  const [counts] = await db.query<Week["orders"]["counts"]>(
+    `SELECT count(*) FILTER (WHERE status = 'waiting')::int AS waiting, count(*) FILTER (WHERE status = 'approved')::int AS approved,
+            count(*) FILTER (WHERE status = 'partially_received')::int AS "partiallyReceived", count(*) FILTER (WHERE ${late})::int AS late
+     FROM (SELECT status, expected_on::text AS "expectedOn" FROM purchase_orders WHERE org_id = $1) o`, [orgId, today]);
+  const open = await db.query<PurchaseOrder & { late: boolean }>(
+    `SELECT *, coalesce(${late}, false) AS late FROM (${ORDERS}) o WHERE status IN ('waiting', 'approved', 'partially_received')
+     ORDER BY late DESC, status = 'waiting' DESC, "order" LIMIT $3`, [orgId, today, limit]);
+  return {
+    counts,
+    open: open.map((o) => ({ order: o.order, supplier: o.supplier, phone: o.phone, status: o.status, expectedOn: o.expectedOn, late: o.late, items: o.items.map(({ cancelled: _cancelled, ...i }) => i) })),
+  };
 }
-export const getOrderText = (o: PurchaseOrder): string => orderText(o) + DATA_NOTICE;
+
+export const getOrderInput = z.object({ order: z.number().int().positive().describe("The order's number.") });
+
+// An order itself is never edited, so this is all that can happen to one. What
+// one person received in one go is one event: it was saved in one transaction.
+const HISTORY = `
+  SELECT event, "by", to_char(at AT TIME ZONE 'Asia/Karachi', 'YYYY-MM-DD HH24:MI') AS at, goods FROM (
+    SELECT status_then AS event, "by", at, '[]'::json AS goods FROM purchase_orders o
+    CROSS JOIN LATERAL (VALUES (CASE WHEN o.status = 'rejected' THEN 'rejected' ELSE 'approved' END, o.decided_by, o.decided_at), ('closed', o.closed_by, o.closed_at)) AS e (status_then, "by", at)
+    WHERE o.org_id = $1 AND o.order_number = $2 AND at IS NOT NULL
+    UNION ALL
+    SELECT 'received', m.entered_by, m.entered_at, json_agg(json_build_object('product', p.name, 'unit', p.unit, 'quantity', m.quantity::float8) ORDER BY lower(p.name))
+    FROM stock_movements m JOIN products p ON p.org_id = m.org_id AND p.product_id = m.product_id
+    WHERE m.org_id = $1 AND m.order_number = $2 GROUP BY m.entered_by, m.entered_at
+  ) AS events ORDER BY events.at`;
+
+/** The longest delivery of the products decides, counted from today. */
+const LIKELY = `
+  SELECT ($3::date + max(p.delivery_days))::text AS "likelyOn" FROM purchase_order_items i
+  JOIN products p ON p.org_id = i.org_id AND p.product_id = i.product_id WHERE i.org_id = $1 AND i.order_number = $2`;
+
+export async function getOrder(tenant: TenantContext, { order }: z.infer<typeof getOrderInput>): Promise<OrderCard> {
+  const { orgId } = tenant;
+  const card = await forTenant(tenant, async (db) => {
+    const o = await readOrder(db, orgId, order);
+    const products = await findProducts(db, orgId, o.items.map((i) => i.product));
+    const sales = await readDailySales(db, orgId, products.map((p) => p.id));
+    const waiting = o.status === "waiting";
+    const [{ likelyOn }] = await db.query<{ likelyOn: string | null }>(LIKELY, [orgId, order, today()]);
+    return {
+      ...o,
+      items: o.items.map((item, i) => ({ ...item, stock: products[i].stock, reorderLevel: products[i].reorderLevel, dailySales: sales.get(products[i].id) ?? null })),
+      likelyOn: waiting ? likelyOn : null,
+      // Only for showing the buttons: approve_purchase_order checks the role itself.
+      canDecide: waiting && tenant.role === "admin",
+      history: await db.query<OrderCard["history"][number]>(HISTORY, [orgId, order]),
+    };
+  });
+  const name = await nameReader(tenant);
+  const written = { event: "written" as const, by: card.createdBy, at: card.orderedOn, goods: [] };
+  return { ...card, ...named(card, name), items: card.items, history: [written, ...card.history].map((e) => ({ ...e, by: name(e.by) })) };
+}
+
+export function getOrderText(o: OrderCard): string {
+  const now = o.items.map((i) => `- ${quoted(i.product)}: ${num(i.stock)} in the shop, reorder level ${num(i.reorderLevel)}, ${i.dailySales === null ? "no sales recorded" : `sells about ${num(i.dailySales)} a day`}`);
+  const history = o.history.map((e) => `- ${e.at}: ${e.event} by ${quoted(e.by)}${e.goods.length > 0 ? `, ${e.goods.map((g) => amount(g.quantity, g.unit, g.product)).join(", ")}` : ""}`);
+  const waits = o.status !== "waiting" ? "" : `\n${o.likelyOn === null ? "" : `If it is approved today, the goods would come around ${o.likelyOn}. `}${o.canDecide ? "The user can approve or reject it on the card, or in the chat with approve_purchase_order." : "A manager has to approve it."}`;
+  return `${orderText(o)}\nNow:\n${now.join("\n")}\nHistory:\n${history.join("\n")}${waits}${DATA_NOTICE}`;
+}
 
 // --- approve_purchase_order --------------------------------------------------
 
@@ -115,7 +175,7 @@ export const approveOrder: Change<z.infer<typeof approveOrderInput>, PurchaseOrd
     if (o.status !== "waiting") throw new ToolInputError(`Order ${order} is already ${o.status}. Nothing was changed.`);
     if (expectedOn && expectedOn < today()) throw new ToolInputError("The expected date is in the past. Nothing was changed.");
     const end = decision === "approve" ? `${expectedOn ? `Expected on ${expectedOn}. ` : ""}The server doesn't contact the supplier: you still have to phone.` : "A rejected order can't be approved later.";
-    return { summary: `${decision === "approve" ? "Approve" : "Reject"} this order.\n${orderText(o).replace(/, by ".*$/m, "")}\n${end}`, type: decision };
+    return { summary: `Do you really want to ${decision} this order?\n${orderText(o).replace(/, by ".*$/m, "")}\n${end}`, type: decision };
   },
   async apply(db, tenant, { order, decision, expectedOn }) {
     await db.query(

@@ -59,7 +59,6 @@ export function ReorderForm() {
         <dt>Reorder level</dt><dd>{quantity(data.reorderLevel)} {data.unit}</dd>
         <dt>Daily sales</dt><dd>{data.dailySales === null ? "not known yet" : `${quantity(data.dailySales)} ${data.unit}`}</dd>
         <dt>Delivery takes</dt><dd>{data.deliveryDays === null ? "not set yet" : `${data.deliveryDays} ${data.deliveryDays === 1 ? "day" : "days"}`}</dd>
-        {data.safetyStock !== null && <><dt>Safety stock</dt><dd>{quantity(data.safetyStock)} {data.unit}</dd></>}
         {data.onOrder > 0 && <><dt>Already ordered</dt><dd>{quantity(data.onOrder)} {data.unit}</dd></>}
       </dl>
       {data.warning && <p className="warning">{data.warning}</p>}

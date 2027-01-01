@@ -66,7 +66,8 @@ describe("every tool that can't be undone asks first, and does nothing yet", () 
     ["cancel_order_remainder", { order: 2 }, /still to come from order 2.*30 packets/s],
     ["save_supplier", { name: "alice_marker supplier", phone: "0300 7654321" }, /from "0300 1234567" to "0300 7654321"/],
     ["save_product", { name: "alice_marker product", unit: "boxes" }, /counted in "boxes" \(now "packets"\)/],
-    ["set_reorder_level", { product: "alice_marker product", dailySales: 15, deliveryDays: 2, safetyStock: 20 }, /from 45 to 50 \(15 × 2 \+ 20 = 50\)/],
+    ["set_reorder_level", { product: "alice_marker product", reorderLevel: 50, deliveryDays: 2 }, /reorder level from 45 to 50, and delivery time from not set to 2 days/],
+    ["set_buffer_days", { bufferDays: 5 }, /for the whole shop, from 4 to 5/],
   ];
 
   it.each(cases)("%s", async (tool, input, says) => {

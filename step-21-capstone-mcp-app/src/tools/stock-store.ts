@@ -34,6 +34,7 @@ export function today(): string {
 
 /** 15, 2.5 or -5: no long tail of decimals. */
 export const num = (n: number): string => String(Math.round(n * 1000) / 1000);
+export const dayCount = (n: number): string => `${n} ${n === 1 ? "day" : "days"}`;
 export const amount = (n: number, unit: string, product: string): string => `${num(n)} ${quoted(unit, 20).slice(1, -1)} of ${quoted(product)}`;
 
 /** Turns user IDs into names. Only people of this company are looked up. */

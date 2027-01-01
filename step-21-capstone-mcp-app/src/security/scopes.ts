@@ -28,8 +28,11 @@ export const TOOL_SCOPES: Record<string, string> = {
   list_stock_history: READ,
   list_stock_requests: READ,
   list_suppliers: READ,
+  get_reorder_settings: READ,
+  get_shop_settings: READ,
   list_purchase_orders: READ,
   get_purchase_order: READ,
+  show_week_dashboard: READ,
   open_reorder_form: READ, // it saves nothing
 
   record_daily_sales: WRITE,
@@ -41,6 +44,7 @@ export const TOOL_SCOPES: Record<string, string> = {
   approve_purchase_order: ADMIN,
   cancel_order_remainder: ADMIN,
   set_reorder_level: ADMIN,
+  set_buffer_days: ADMIN,
   save_product: ADMIN,
   save_supplier: ADMIN,
 };

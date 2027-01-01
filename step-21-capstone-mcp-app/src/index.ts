@@ -33,13 +33,16 @@ import {
   removeMemberQuestion,
   removeMemberText,
 } from "./tools/companies";
-import { REORDER_FORM_URI, registerWidgets, STOCK_TABLE_URI } from "./widgets";
+import { ORDER_CARD_URI, REORDER_FORM_URI, registerWidgets, STOCK_TABLE_URI, WEEK_URI } from "./widgets";
 import { auditLogInput, auditLogOutput, auditLogText, listAuditLog } from "./tools/audit-log";
 import * as catalog from "./tools/catalog";
+import * as shop from "./tools/shop-settings";
 import * as orders from "./tools/purchase-orders";
-import { orderListOutput, purchaseOrder, reorderFormOutput, supplierListOutput } from "./tools/purchase-orders-output";
+import { orderCardOutput, orderListOutput, purchaseOrder, reorderFormOutput, supplierListOutput } from "./tools/purchase-orders-output";
 import { openReorderForm, reorderFormInput, reorderFormText } from "./tools/reorder-form";
 import * as stock from "./tools/stock";
+import { showWeek, weekInput, weekText } from "./tools/week";
+import { weekOutput } from "./tools/week-output";
 import { entriesOutput, historyOutput, requestListOutput, stockLine, stockListOutput, stockRequest } from "./tools/stock-output";
 import { askThenWrite, type Change } from "./tools/stock-store";
 import { ForbiddenError, RateLimitError, requireAdmin, ToolInputError } from "./tools/errors";
@@ -524,12 +527,65 @@ const handler = createMcpHandler(
       {
         ...needs("set_reorder_level"),
         title: "Set Reorder Level",
-        description: "Managers (admins) only. Set when a product counts as low: (daily sales × delivery days) + safety stock. The server does the sum. Ask the user for the three numbers, and never invent one. It asks before it changes the level. Members get a 403 error.",
+        description: "Managers (admins) only. Set ONE product's two reorder settings: the level at which it counts as low, and how many days its supplier takes. Ask the user for both numbers, and never invent one. It asks before it changes them. Members get a 403 error.",
         inputSchema: catalog.reorderLevelInput,
         outputSchema: catalog.reorderLevelOutput,
         annotations: REPLACES,
       },
       async (input, ctx) => confirmedChange(tenant, ctx, "set_reorder_level", input, catalog.setReorderLevel, catalog.reorderLevelText)
+    );
+
+    server.registerTool(
+      "get_reorder_settings",
+      {
+        ...needs("get_reorder_settings"),
+        title: "Get Reorder Settings",
+        description: "Show ONE product's own reorder level and delivery days, and who changed them, when and from what to what. Use for 'when does sugar count as low?' or 'who changed the reorder level?'. It changes nothing: managers use set_reorder_level.",
+        inputSchema: catalog.reorderSettingsInput,
+        outputSchema: catalog.reorderSettingsOutput,
+        annotations: READ_ONLY,
+      },
+      async (input) => toolResult(tenant, "get_reorder_settings", () => catalog.getReorderSettings(tenant, input), catalog.reorderSettingsText)
+    );
+
+    server.registerTool(
+      "get_shop_settings",
+      {
+        ...needs("get_shop_settings"),
+        title: "Get Shop Settings",
+        description: "Show how many spare days of stock this shop wants in every suggested order, and who changed it and when. Use for 'how many extra days do we order for?'. For one product's reorder level and delivery time, use get_reorder_settings. Takes no input.",
+        inputSchema: shop.shopSettingsInput,
+        outputSchema: shop.shopSettingsOutput,
+        annotations: READ_ONLY,
+      },
+      async () => toolResult(tenant, "get_shop_settings", () => shop.getShopSettings(tenant), shop.shopSettingsText)
+    );
+
+    server.registerTool(
+      "set_buffer_days",
+      {
+        ...needs("set_buffer_days"),
+        title: "Set Buffer Days",
+        description: "Managers (admins) only. Set how many spare days of stock every suggested order includes, on top of the supplier's delivery time. It holds for the whole shop and all its products. Ask the user for the number, and never invent one. It asks before it changes it. Members get a 403 error.",
+        inputSchema: shop.bufferDaysInput,
+        outputSchema: shop.bufferDaysOutput,
+        annotations: REPLACES,
+      },
+      async (input, ctx) => confirmedChange(tenant, ctx, "set_buffer_days", input, shop.setBufferDays, shop.bufferDaysText)
+    );
+
+    server.registerTool(
+      "show_week_dashboard",
+      {
+        ...needs("show_week_dashboard"),
+        title: "Show Week Dashboard",
+        description: "Show how the shop did in the last 7 days on one screen: what was sold, what is low, what came and what was damaged, and the open and late orders. Use for 'how was this week?' or 'give me an overview of the shop'. Opens a screen, so don't repeat it: say in one sentence what needs attention first. Quantities only: the app has no prices, so never speak of revenue or profit. For only what is running out, use get_low_stock_products.",
+        inputSchema: weekInput,
+        outputSchema: weekOutput,
+        _meta: { ui: { resourceUri: WEEK_URI } },
+        annotations: READ_ONLY,
+      },
+      async () => toolResult(tenant, "show_week_dashboard", () => showWeek(tenant), weekText)
     );
 
     server.registerTool(
@@ -577,9 +633,10 @@ const handler = createMcpHandler(
       {
         ...needs("get_purchase_order"),
         title: "Get Purchase Order",
-        description: "Show one order by its number, with its items, dates and who wrote and approved it.",
+        description: "Show one order by its number on a card: its items with the stock now, its dates and its history, and for a manager the buttons to approve or reject it. Use for 'show order 101' or 'I want to check order 101 before I approve it'.",
         inputSchema: orders.getOrderInput,
-        outputSchema: purchaseOrder,
+        outputSchema: orderCardOutput,
+        _meta: { ui: { resourceUri: ORDER_CARD_URI } },
         annotations: READ_ONLY,
       },
       async (input) => toolResult(tenant, "get_purchase_order", () => orders.getOrder(tenant, input), orders.getOrderText)

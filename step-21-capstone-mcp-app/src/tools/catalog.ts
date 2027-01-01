@@ -5,9 +5,10 @@ import { confirmationToken } from "../security/question";
 import { DATA_NOTICE, quoted, VISIBLE_LINE } from "../security/text";
 import type { TenantContext } from "../tenant/context";
 import { requireAdmin, ToolInputError } from "./errors";
+import { readDailySales } from "./reorder-form";
 import type { SupplierList } from "./purchase-orders-output";
 import type { StockLine } from "./stock-output";
-import { type Change, findProducts, findSupplier, level, num, productName, supplierName, today, unitName } from "./stock-store";
+import { type Change, dayCount, findProducts, findSupplier, level, nameReader, num, productName, supplierName, today, unitName } from "./stock-store";
 
 // --- list_suppliers, save_supplier -------------------------------------------
 
@@ -84,28 +85,73 @@ export const savedProductText = (p: StockLine): string => `Saved ${quoted(p.prod
 
 export const reorderLevelInput = z.object({
   product: productName,
-  dailySales: level.describe("How many are sold on a usual day."),
-  deliveryDays: z.number().int().min(0).max(60).describe("How many days the supplier takes."),
-  safetyStock: level.describe("How many to keep extra, for a late supplier or a busy day."),
+  reorderLevel: level.describe("The product counts as low at this many or fewer, e.g. 45."),
+  deliveryDays: z.number().int().min(0).max(60).describe("How many days this product's supplier takes, e.g. 2, or 7 for once a week."),
   confirmationToken,
 });
-type ReorderLevel = z.infer<typeof reorderLevelInput>;
-export const reorderLevelOutput = z.object({ product: z.string(), unit: z.string(), reorderLevel: z.number(), calculation: z.string() });
+export const reorderLevelOutput = z.object({ product: z.string(), unit: z.string(), reorderLevel: z.number(), deliveryDays: z.number().int() });
+type ReorderLevel = z.infer<typeof reorderLevelOutput>;
 
-/** (daily sales × delivery days) + safety stock: NOTES.md, decision 4. */
-const calculate = (i: ReorderLevel) => Math.round((i.dailySales * i.deliveryDays + i.safetyStock) * 1000) / 1000;
-const calculation = (i: ReorderLevel) => `${num(i.dailySales)} × ${i.deliveryDays} + ${num(i.safetyStock)} = ${num(calculate(i))}`;
-
-export const setReorderLevel: Change<ReorderLevel, z.infer<typeof reorderLevelOutput>> = {
-  async question(db, tenant, input) {
+export const setReorderLevel: Change<z.infer<typeof reorderLevelInput>, ReorderLevel> = {
+  async question(db, tenant, { product, reorderLevel, deliveryDays }) {
     requireAdmin(tenant, "set_reorder_level");
-    const [p] = await findProducts(db, tenant.orgId, [input.product]);
-    return { summary: `Change the reorder level of ${quoted(p.product)} from ${num(p.reorderLevel)} to ${num(calculate(input))} (${calculation(input)}).`, type: "save" };
+    const [p] = await findProducts(db, tenant.orgId, [product]);
+    const [old] = await db.query<{ deliveryDays: number | null }>('SELECT delivery_days AS "deliveryDays" FROM products WHERE org_id = $1 AND product_id = $2', [tenant.orgId, p.id]);
+    // The manager decides, but should know when the alert would come too late.
+    const sold = ((await readDailySales(db, tenant.orgId, [p.id])).get(p.id) ?? 0) * deliveryDays;
+    const late = sold > reorderLevel ? ` Careful: about ${num(sold)} are sold in ${dayCount(deliveryDays)}, so an alert at ${num(reorderLevel)} can come too late.` : "";
+    return { summary: `Change ${quoted(p.product)}: reorder level from ${num(p.reorderLevel)} to ${num(reorderLevel)}, and delivery time from ${old.deliveryDays === null ? "not set" : dayCount(old.deliveryDays)} to ${dayCount(deliveryDays)}.${late}`, type: "save" };
   },
-  async apply(db, tenant, input) {
-    const [p] = await findProducts(db, tenant.orgId, [input.product]);
-    await db.query("UPDATE products SET reorder_level = $3, delivery_days = $4, safety_stock = $5 WHERE org_id = $1 AND product_id = $2", [tenant.orgId, p.id, calculate(input), input.deliveryDays, input.safetyStock]);
-    return { product: p.product, unit: p.unit, reorderLevel: calculate(input), calculation: calculation(input) };
+  async apply(db, tenant, { product, reorderLevel, deliveryDays }) {
+    const [p] = await findProducts(db, tenant.orgId, [product]);
+    await db.query("UPDATE products SET reorder_level = $3, delivery_days = $4 WHERE org_id = $1 AND product_id = $2", [tenant.orgId, p.id, reorderLevel, deliveryDays]);
+    // The same transaction: no change without its record.
+    await db.query("INSERT INTO reorder_changes (org_id, product_id, reorder_level, delivery_days, changed_by) VALUES ($1, $2, $3, $4, $5)", [tenant.orgId, p.id, reorderLevel, deliveryDays, tenant.userId]);
+    return { product: p.product, unit: p.unit, reorderLevel, deliveryDays };
   },
 };
-export const reorderLevelText = (r: z.infer<typeof reorderLevelOutput>): string => `${quoted(r.product)} is now low at ${num(r.reorderLevel)} or fewer (${r.calculation}).${DATA_NOTICE}`;
+export const reorderLevelText = (r: ReorderLevel): string => `${quoted(r.product)} is now low at ${num(r.reorderLevel)} or fewer, and its delivery takes ${dayCount(r.deliveryDays)}.${DATA_NOTICE}`;
+
+// --- get_reorder_settings --------------------------------------------------------
+
+/** The newest changes that one answer shows. */
+const CHANGES = 20;
+export const reorderSettingsInput = z.object({ product: productName });
+const settings = { reorderLevel: z.number(), deliveryDays: z.number().int().nullable() };
+export const reorderSettingsOutput = z.object({
+  product: z.string(),
+  unit: z.string(),
+  ...settings,
+  changes: z.array(z.object({ at: z.string().describe("Time in Pakistan."), by: z.string(), to: z.object(settings), from: z.object(settings).nullable().describe("null: the first change on record.") })).describe("The newest first."),
+  more: z.boolean().describe("There are older changes that aren't shown."),
+});
+type ReorderSettings = z.infer<typeof reorderSettingsOutput>;
+type Settings = Pick<ReorderSettings, "reorderLevel" | "deliveryDays">;
+
+/** Anyone in the company may look. Only set_reorder_level changes something, and it is the manager's. */
+export async function getReorderSettings(tenant: TenantContext, { product }: z.infer<typeof reorderSettingsInput>): Promise<ReorderSettings> {
+  const { now, rows } = await forTenant(tenant, async (db) => {
+    const [p] = await findProducts(db, tenant.orgId, [product]);
+    const [now] = await db.query<Settings & { product: string; unit: string }>(
+      'SELECT name AS product, unit, reorder_level::float8 AS "reorderLevel", delivery_days AS "deliveryDays" FROM products WHERE org_id = $1 AND product_id = $2', [tenant.orgId, p.id]);
+    // One more than is shown, so the last one shown still knows what was before it.
+    const rows = await db.query<Settings & { at: string; by: string }>(
+      `SELECT to_char(changed_at AT TIME ZONE 'Asia/Karachi', 'YYYY-MM-DD HH24:MI') AS at, changed_by AS "by", reorder_level::float8 AS "reorderLevel", delivery_days AS "deliveryDays"
+       FROM reorder_changes WHERE org_id = $1 AND product_id = $2 ORDER BY change_id DESC LIMIT $3`, [tenant.orgId, p.id, CHANGES + 1]);
+    return { now, rows };
+  });
+  const name = await nameReader(tenant);
+  const values = ({ reorderLevel, deliveryDays }: Settings): Settings => ({ reorderLevel, deliveryDays });
+  return {
+    ...now,
+    changes: rows.slice(0, CHANGES).map((r, i) => ({ at: r.at, by: name(r.by), to: values(r), from: rows[i + 1] ? values(rows[i + 1]) : null })),
+    more: rows.length > CHANGES,
+  };
+}
+
+const settingsWords = (s: Settings): string =>
+  `reorder level ${num(s.reorderLevel)}, delivery ${s.deliveryDays === null ? "time not set" : dayCount(s.deliveryDays)}`;
+export function reorderSettingsText(s: ReorderSettings): string {
+  const changes = s.changes.map((c) => `\n- ${c.at}, ${quoted(c.by)}: ${settingsWords(c.to)}${c.from === null ? " (the first on record)" : ` (before: ${settingsWords(c.from)})`}`);
+  return `${quoted(s.product)}, counted in ${quoted(s.unit)}: ${settingsWords(s)}. ${changes.length === 0 ? "No changes are on record." : `Changes, the newest first:${changes.join("")}${s.more ? "\n- and older ones" : ""}`}${DATA_NOTICE}`;
+}

@@ -15,7 +15,7 @@ Live `/mcp` URL: not deployed yet
 - **Roles:** the shop's manager is `admin` and staff are `member`, the two roles the sign-in database already has.
 - **Events and the Workflow come back with the two extras (prompt 6),** taken from step 20 and adapted to stock, so no unused code waits here until then.
 - **Resources:** a new D1 database, `learn-mcp-step-21-auth`, for sign-in. A new Neon project, `moiz-stockroom-inventory` (Ohio, Postgres 18), for the shop's data, with all five migrations applied and no problem found by the role check. The Worker reaches it through its own Hyperdrive config, `learn-mcp-step-21`, with query caching off. Not deployed yet. Nothing is shared with step 20, which stays as it was.
-- **Checks:** 250 tests pass, and the typecheck, build and architecture check pass.
+- **Checks:** 274 tests pass, and the typecheck, build and architecture check pass.
 
 ## Design decisions
 
@@ -49,6 +49,31 @@ The decisions are Yusra's, made from the client interview in `CLIENT.md`. Claude
 13. **The stock screen is sorted by urgency.** Out of stock comes first, then low stock, then products near their reorder level, then the rest. Every product shows four things: its name, the available quantity, the reorder level and a status. It is made for an Android phone: cards, big numbers, a clear status, a search, and more details only on a tap. Why: Moiz should see at once which product needs action first, without reading the whole list.
 14. **The reorder form suggests a quantity, and Moiz can change it.** The form shows the available stock, the reorder level, the daily sales and a suggested quantity. The final order goes ahead only after Moiz approves it. The reorder level says when to order, not how much. Example: 3 days of stock at 15 a day, with 16 on the shelf, is 15 × 3 − 16 = 29. The 29 is only an example: a real suggestion must also consider the supplier's delivery time, the safety stock and the stock Moiz wants to keep. Decision 15 adds them.
 15. **The suggested quantity counts the delivery time and the safety stock.** The app considers the supplier's delivery time, the average daily sales, the current stock and the safety stock. Filling the stock up to the reorder level is not enough: the app also works out the risk that the stock runs out while Moiz waits for the delivery. Moiz can change the quantity. Example: 16 packets left, 15 sold a day and 2 days of delivery means 30 would sell, so 14 could be missed.
+16. **The order card shows everything before Moiz decides, and one tap never approves.** One card for the phone holds the products and quantities, the supplier, the order date, the expected delivery, who prepared it, the current stock, the daily sales, the reorder level and the order's history. Approve and Reject each open a separate confirmation that repeats the supplier and the quantity, with its own "Confirm approval" button and a way back. Only Moiz may approve. Every approval and rejection is recorded, with who and when. A double tap or a repeated request must not approve twice. Why: Moiz gets the full information, and an accidental tap can't approve an order.
+17. **The dashboard shows the week in four parts, each for one decision.** It is simple and made for the phone, and each part opens to show its details.
+
+   | Part | What it shows | What Moiz decides |
+   | --- | --- | --- |
+   | Sold this week | The quantity of each product | What sells most, and what to order soon |
+   | Low stock | The stock and the reorder level | What to order now |
+   | Goods in and damaged | What came from suppliers, what was damaged or expired, and requests that wait | Which delivery to check, which request to approve or look into |
+   | Purchase orders | Waiting, approved, partly received and late orders | What to approve, and which supplier to follow up |
+
+   The app holds no prices or costs, so it shows the shop's activity in quantities and never profit, revenue or financial performance.
+
+18. **The first version has two settings for each product: the reorder level and the supplier's delivery time.** Each shop sets its own, and none is hard-coded for one shop. A kiryana store may use 45 packets of sugar and 2 days, a bakery 10 bags of flour and 7 days. Only the owner (admin) changes them. The helper can see them but not change them. Every change is recorded: who, when and what. The safety stock is left for a later version, because an extra quantity for every product would make the start harder. The two settings give the warning, but a good order quantity also needs the daily sales and the current stock, so the app starts simple and the calculation stays complete.
+
+How the code does decision 18: `set_reorder_level` takes the two numbers, and the level is now set directly instead of worked out. The delivery time is the column `delivery_days` (`supplier_lead_time_days` in the decision). `get_reorder_settings` shows the settings and their changes to everyone in the shop. Each change is a row in `reorder_changes` (migration 0007), written together with the change itself, and it can't be edited or deleted. This replaces the formula in decision 4 and the safety stock in decisions 14 and 15: the suggestion for 16 packets left, 15 sold a day and 2 days of delivery is now 45 instead of 60. Added by Claude, to be agreed: when the manager sets a level below the sales of the delivery days, the question says that the alert can come too late.
+
+19. **A suggested order covers the supplier's delivery time and a safety buffer, not a fixed 3 days.** Example: a bakery uses 3 bags of flour a day and its supplier comes every 7 days. An order for 3 days is 9 bags, so the last 4 days would have no flour. With 7 + 3 = 10 days it is 30 bags. The quantity is worked out from the product's average daily use and the delivery time. The buffer is 3 days by default, and the owner can change it. The stock that exists and the goods already ordered are taken off. The owner approves the final order. Why: there is still stock when the supplier is late.
+
+How the code does decision 19: the buffer is one number for the whole shop, set with `set_buffer_days` (owner only, it asks first) and shown to everyone by `get_shop_settings`. Each change is a row in `buffer_changes` (migration 0008) with who and when, and the newest row is the setting in use. Chosen by Claude, to be agreed: what is taken off is the stock that will be left when the goods arrive, not the stock of today. With 21 bags on the shelf, all 21 are used in the 7 days of waiting, so the suggestion stays 30. Taking off the 21 of today would give 9, the same gap as before. For sugar (16 left, 15 a day, 2 days) the suggestion is now 15 × 5 − 0 = 75. Without a delivery time, only the buffer days count. This replaces the 3 days in decisions 14, 15 and 18.
+
+Still the same for every shop: "today" is the day in Pakistan.
+
+How the code does decision 17: one read-only tool, `show_week_dashboard`. Added by Claude, to be agreed: the week is today and the 6 days before it, compared with the 7 days before those. There is no total over all products, because packets, bottles and kilos don't add up. Each product also shows for about how many days its stock lasts. If sales were recorded on fewer than 7 days, the screen says so, because the figures may then be too low. An order is late from the day after its expected date. Damaged goods count when Moiz has approved them; before that they stand under "waiting". Only low stock and late orders are red, so that they stand out. Returns and count differences aren't in the "damaged" figure; `list_stock_history` shows them.
+
+How the code does decision 16: `get_purchase_order` opens the card. The Approve button calls `approve_purchase_order`, and the server answers with the question and a token that is sealed to this order, user and decision, works once and ends after 5 minutes. Only the confirmation sends it back, so the rule is in the server and not only on the screen. The helper sees the card without the buttons, and the server refuses the helper too. Changed by Claude, to be agreed: the way back says "Go back" and not "Cancel", because "Cancel" could be read as cancelling the order. The expected date is today plus the longest delivery time of the products; it is an estimate, and the confirmation shows it. An order is never edited, so its history holds only the writing, the decision, the deliveries and the cancelled rest. For the writing it has the day, without the time.
 
 How the code does decision 15: the sales of the wanted days + the safety stock − what is left when the goods arrive. Yusra's first sum was 15 × (2 + 3) − 16 = 59. Claude proposed two changes, to be agreed. The safety stock (15) is added, as the decision says. And what is left is never below 0, because packets that were not there were not sold, so they need not be bought again. That gives 45 + 15 − 0 = 60. The form warns about the 14 in words. `set_reorder_level` now also saves the delivery days and the safety stock (migration 0006). A product without them gets a suggestion for the days alone, and the form says what is missing.
 
@@ -72,7 +97,9 @@ Made by Claude while building, to be agreed by Yusra:
 
 Every table below also has `org_id`, and it is part of every key.
 
-- `products`: name, unit, reorder level, delivery days, safety stock, usual supplier. No stock number: that is the total of `stock_movements`.
+- `products`: name, unit, reorder level, delivery days, usual supplier. No stock number: that is the total of `stock_movements`.
+- `reorder_changes`: one line per change of a product's reorder level or delivery days, with who and when (decision 18).
+- `buffer_changes`: one line per change of the shop's safety buffer, with who and when. The newest is in use (decision 19).
 - `stock_movements`: the dated entries from decisions 1, 2 and 5.
 - `suppliers`: name, phone number.
 - `purchase_orders`: one line per order, with the supplier, the dates, who wrote it, who decided, and its status (waiting, approved, rejected, partially received, received, closed).
@@ -98,23 +125,26 @@ Added by Claude from decision 7, to be agreed:
 | Goods arrived | `receive_goods` | Staff, manager |
 | Approve or reject a request | `decide_stock_request` | Manager |
 | Approve an order | `approve_purchase_order` | Manager |
+| See how the week was (decision 17) | `show_week_dashboard` | Staff, manager |
 | Cancel what the supplier can't bring (decision 12) | `cancel_order_remainder` | Manager |
-| Change a reorder level | `set_reorder_level` | Manager |
+| Change a reorder level or delivery time (decision 18) | `set_reorder_level` | Manager |
+| See them, and who changed them | `get_reorder_settings` | Staff, manager |
+| Change the safety buffer, or see it (decision 19) | `set_buffer_days`, `get_shop_settings` | Manager changes, staff see |
 | Add or change a product or a supplier | `save_product`, `save_supplier` | Manager |
 | "Why is there less sugar?" (Q14, Q16) | `list_stock_history` | Staff, manager |
 | "What waits for my approval?" | `list_stock_requests`, `list_purchase_orders` | Staff, manager |
 | "What did I order last time?" (Q7) | `list_purchase_orders`, `get_purchase_order` | Staff, manager |
 | "What is the milk supplier's number?" (Q6) | `list_suppliers` | Staff, manager |
 
-## Screens (draft)
+## Screens
 
 | What the user says | Screen | What it shows |
 | --- | --- | --- |
 | "How much sugar is left?" | None, one sentence | The quantity |
 | "What is about to run out?" | Stock table (built) | Product, quantity, reorder level and status, the most urgent first. The status is a word as well as a colour |
-| "I want to order sugar" | Reorder form (built) | Product, stock, reorder level, daily sales, delivery time, safety stock, a warning if it may run out first, suggested quantity, supplier |
-| "Show order 101, I want to approve it" | Purchase-order card | The order's details, with approve and reject |
-| "How was the shop this week?" | Dashboard | The week's sales in quantities (the app holds no prices), stock that is low, and what waits for approval |
+| "I want to order sugar" | Reorder form (built) | Product, stock, reorder level, daily sales, delivery time, a warning if it may run out first, suggested quantity, supplier |
+| "Show order 101, I want to approve it" | Purchase-order card (built) | Products, quantity, stock, daily sales, reorder level, supplier, dates, who prepared it, history; for the manager approve and reject, each with a confirmation |
+| "How was the shop this week?" | Dashboard (built) | Four parts: sold this week in quantities (the app holds no prices), low stock, goods in and damaged, purchase orders |
 
 ## Extras (draft)
 

@@ -25,7 +25,11 @@ interface Shop {
   /** The sample company. It isn't in the sign-in database, so nobody can sign in to it. */
   orgId: string;
   suppliers: Record<string, string>;
+  /** How many days a delivery takes in this shop. */
+  deliveryDays: number;
   products: Product[];
+  /** Older orders, so that the dashboard has something in every part: one that came, and one that is late. */
+  past?: { supplier: string; product: string; quantity: number; orderedDaysAgo: number; expectedDaysAgo: number; received: boolean }[];
   /** One order that waits for approval. */
   order: { supplier: string; items: Record<string, number> };
   /** One report that waits for approval. */
@@ -35,6 +39,7 @@ interface Shop {
 export const SHOPS: Record<"kiryana" | "bakery", Shop> = {
   kiryana: {
     orgId: "sample-kiryana",
+    deliveryDays: 2,
     suppliers: { "Sample Grocery Traders": "0300 0000001", "Sample Dairy": "0300 0000002", "Sample Snacks": "0300 0000003" },
     products: [
       { name: "Sugar 1 kg", unit: "packets", supplier: "Sample Grocery Traders", reorderLevel: 45, opening: 110, sold: [14, 15, 13, 16, 15, 12, 15] },
@@ -44,11 +49,16 @@ export const SHOPS: Record<"kiryana" | "bakery", Shop> = {
       { name: "Milk 1 litre", unit: "packets", supplier: "Sample Dairy", reorderLevel: 20, opening: 80, sold: [12, 10, 11, 13, 12, 10, 12] },
       { name: "Chips", unit: "packets", supplier: "Sample Snacks", reorderLevel: 15, opening: 90, sold: [4, 6, 5, 7, 5, 6, 4] },
     ],
+    past: [
+      { supplier: "Sample Snacks", product: "Chips", quantity: 24, orderedDaysAgo: 5, expectedDaysAgo: 3, received: true },
+      { supplier: "Sample Dairy", product: "Milk 1 litre", quantity: 48, orderedDaysAgo: 3, expectedDaysAgo: 1, received: false },
+    ],
     order: { supplier: "Sample Grocery Traders", items: { "Sugar 1 kg": 60, "Cooking oil 1 litre": 40 } },
     damaged: { product: "Ghee 1 kg", quantity: 2, reason: "The packets were torn" },
   },
   bakery: {
     orgId: "sample-bakery",
+    deliveryDays: 7,
     suppliers: { "Sample Flour Mill": "0300 0000011", "Sample Sweet Supplies": "0300 0000012" },
     products: [
       { name: "Flour 20 kg", unit: "bags", supplier: "Sample Flour Mill", reorderLevel: 8, opening: 30, sold: [2, 3, 2, 3, 2, 4, 3] },
@@ -78,8 +88,12 @@ export async function seedShop(client: Client, orgId: string, shop: Shop): Promi
     for (const [name, phone] of Object.entries(shop.suppliers)) await client.query("INSERT INTO suppliers (org_id, name, phone) VALUES ($1, $2, $3)", [orgId, name, phone]);
     for (const p of shop.products) {
       await client.query(
-        "INSERT INTO products (org_id, name, unit, reorder_level, delivery_days, safety_stock, supplier_id) SELECT $1, $2, $3, $4, 2, round($4::numeric / 3), supplier_id FROM suppliers WHERE org_id = $1 AND name = $5",
-        [orgId, p.name, p.unit, p.reorderLevel, p.supplier],
+        "INSERT INTO products (org_id, name, unit, reorder_level, delivery_days, supplier_id) SELECT $1, $2, $3, $4, $6, supplier_id FROM suppliers WHERE org_id = $1 AND name = $5",
+        [orgId, p.name, p.unit, p.reorderLevel, p.supplier, shop.deliveryDays],
+      );
+      await client.query(
+        "INSERT INTO reorder_changes (org_id, product_id, reorder_level, delivery_days, changed_by) SELECT org_id, product_id, reorder_level, delivery_days, $3 FROM products WHERE org_id = $1 AND name = $2",
+        [orgId, p.name, BY],
       );
       const entry = (kind: string, quantity: number, daysAgo: number, reason: string | null) =>
         client.query(
@@ -91,13 +105,31 @@ export async function seedShop(client: Client, orgId: string, shop: Shop): Promi
       // The last day is yesterday, so today's sales are still to be told.
       for (const [i, sold] of p.sold.entries()) await entry("sold", -sold, p.sold.length - i, null);
     }
+    const past = shop.past ?? [];
+    for (const [i, o] of past.entries()) {
+      await client.query(
+        `INSERT INTO purchase_orders (org_id, order_number, supplier_id, status, ordered_on, expected_on, received_on, created_by, decided_by, decided_at)
+         SELECT $1, $2, supplier_id, $4, d.today - $5::int, d.today - $6::int, CASE WHEN $4 = 'received' THEN d.today - $6::int END, $7, $7, now() - make_interval(days => $5::int)
+         FROM suppliers, (SELECT (now() AT TIME ZONE 'Asia/Karachi')::date AS today) d WHERE org_id = $1 AND name = $3`,
+        [orgId, i + 1, o.supplier, o.received ? "received" : "approved", o.orderedDaysAgo, o.expectedDaysAgo, BY],
+      );
+      await client.query("INSERT INTO purchase_order_items (org_id, order_number, product_id, quantity) SELECT $1, $2, product_id, $4 FROM products WHERE org_id = $1 AND name = $3", [orgId, i + 1, o.product, o.quantity]);
+      if (o.received) {
+        await client.query(
+          `INSERT INTO stock_movements (org_id, product_id, kind, quantity, happened_on, entered_by, order_number)
+           SELECT $1, product_id, 'received', $4, (now() AT TIME ZONE 'Asia/Karachi')::date - $5::int, $6, $2 FROM products WHERE org_id = $1 AND name = $3`,
+          [orgId, i + 1, o.product, o.quantity, o.expectedDaysAgo, BY],
+        );
+      }
+    }
+    const waiting = past.length + 1;
     await client.query(
       `INSERT INTO purchase_orders (org_id, order_number, supplier_id, ordered_on, created_by)
-       SELECT $1, 1, supplier_id, (now() AT TIME ZONE 'Asia/Karachi')::date, $3 FROM suppliers WHERE org_id = $1 AND name = $2`,
-      [orgId, shop.order.supplier, BY],
+       SELECT $1, $4, supplier_id, (now() AT TIME ZONE 'Asia/Karachi')::date, $3 FROM suppliers WHERE org_id = $1 AND name = $2`,
+      [orgId, shop.order.supplier, BY, waiting],
     );
     for (const [product, quantity] of Object.entries(shop.order.items)) {
-      await client.query("INSERT INTO purchase_order_items (org_id, order_number, product_id, quantity) SELECT $1, 1, product_id, $3 FROM products WHERE org_id = $1 AND name = $2", [orgId, product, quantity]);
+      await client.query("INSERT INTO purchase_order_items (org_id, order_number, product_id, quantity) SELECT $1, $4, product_id, $3 FROM products WHERE org_id = $1 AND name = $2", [orgId, product, quantity, waiting]);
     }
     await client.query(
       `INSERT INTO stock_requests (org_id, request_number, product_id, kind, quantity, happened_on, reason, requested_by)

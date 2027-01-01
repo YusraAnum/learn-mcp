@@ -11,7 +11,7 @@ import { Client } from "pg";
 export const CONNECTOR = "stockroom_connector";
 
 /** The tables that hold company rows. Every one must carry org_id. */
-export const BUSINESS_TABLES = ["tenants", "audit_log", "suppliers", "products", "purchase_orders", "purchase_order_items", "stock_requests", "stock_movements"] as const;
+export const BUSINESS_TABLES = ["tenants", "audit_log", "suppliers", "products", "purchase_orders", "purchase_order_items", "stock_requests", "stock_movements", "reorder_changes", "buffer_changes"] as const;
 
 /** Exactly what the connector may do to each business table. Anything else is a problem. */
 const CONNECTOR_GRANTS: Record<(typeof BUSINESS_TABLES)[number], string[]> = {
@@ -22,6 +22,8 @@ const CONNECTOR_GRANTS: Record<(typeof BUSINESS_TABLES)[number], string[]> = {
   purchase_order_items: ["SELECT", "INSERT"],
   stock_requests: ["SELECT", "INSERT"], // and UPDATE of the decision
   stock_movements: ["SELECT", "INSERT"], // never UPDATE or DELETE: the history can't be changed
+  reorder_changes: ["SELECT"], // and INSERT of every column but its number and time
+  buffer_changes: ["SELECT"], // the same
   audit_log: ["SELECT"], // and INSERT of every column but its number and time
 };
 const ALL_PRIVILEGES = ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"];

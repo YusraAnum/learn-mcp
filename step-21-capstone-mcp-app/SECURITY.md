@@ -1,6 +1,6 @@
 # Security: moiz-stockroom-inventory (step 21)
 
-This covers what exists today: sign-in, people, roles, stock, suppliers and orders, confirmations and the audit log. Screens, alerts and the delivery reminder add to it when they are built.
+This covers what exists today: sign-in, people, roles, stock, suppliers and orders, the four screens, confirmations and the audit log. Alerts and the delivery reminder add to it when they are built.
 
 ## What we protect
 
@@ -77,7 +77,7 @@ The user's token goes no further than this check. Neon is reached with the serve
 
 ## Confirmations
 
-These ask first: `invite_member`, `remove_member`, `record_daily_sales`, `receive_goods`, `decide_stock_request`, `approve_purchase_order`, `cancel_order_remainder`, `set_reorder_level`, and `save_product` and `save_supplier` when they change something that exists.
+These ask first: `invite_member`, `remove_member`, `record_daily_sales`, `receive_goods`, `decide_stock_request`, `approve_purchase_order`, `cancel_order_remainder`, `set_reorder_level`, `set_buffer_days`, and `save_product` and `save_supplier` when they change something that exists.
 
 These don't: `request_stock_adjustment` and `create_purchase_order`, because a manager decides on them anyway, and adding a new product or supplier, because nothing is replaced.
 
@@ -107,6 +107,16 @@ Inside the seal is one random ID. The user's Durable Object remembers it until i
 One line for each tool call that reached a tool: company, user ID, request ID, tool, result and time. Never the input, a name, an address or a figure. An admin reads it with `list_audit_log`.
 
 The database role can add and read lines, and nothing else: no change, no delete, and the time comes from the database. For a change, the line is written before the answer is sent. If it can't be written, the call still answers and the Worker's log says `audit_not_written`.
+
+Two more records hold figures: `reorder_changes` keeps each change of a product's reorder level and delivery time, and `buffer_changes` each change of the shop's safety buffer, with who, when and the new values. Everyone in the company can read them (`get_reorder_settings`, `get_shop_settings`); only a manager can make a change. The database role can add lines and read them, never change or delete one.
+
+## The screens
+
+- A screen shows only what its tool answered, in the company of the signed-in user. It holds no secret and opens no connection of its own.
+- People's text is shown as text, never as HTML.
+- A button calls the same tool as the chat does, so the scope, the role, the limits and the confirmation are all checked again on the server. Hiding a button from staff is only for clarity: the server refuses them too.
+- Approve and Reject open a second question first. A screen can't skip it, because the server gives out the sealed yes.
+- Each screen is one file that loads nothing from other sites.
 
 ## Secrets, and how to change each one
 

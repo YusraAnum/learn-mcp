@@ -104,15 +104,15 @@ describe("what the model can reach", () => {
     type Tool = { name: string; annotations: { readOnlyHint: boolean; destructiveHint: boolean; openWorldHint: boolean } };
     const names = (list: Tool[]) => list.map((t) => t.name).sort();
     expect(names(tools)).toEqual([
-      "approve_purchase_order", "cancel_order_remainder", "create_purchase_order", "decide_stock_request", "get_low_stock_products", "get_purchase_order", "get_stock_level",
+      "approve_purchase_order", "cancel_order_remainder", "create_purchase_order", "decide_stock_request", "get_low_stock_products", "get_purchase_order", "get_reorder_settings", "get_shop_settings", "get_stock_level",
       "invite_member", "list_audit_log", "list_company_members", "list_my_companies", "list_purchase_orders", "list_stock_history", "list_stock_requests",
-      "list_suppliers", "open_reorder_form", "receive_goods", "record_daily_sales", "remove_member", "request_stock_adjustment", "save_product", "save_supplier", "set_reorder_level", "whoami",
+      "list_suppliers", "open_reorder_form", "receive_goods", "record_daily_sales", "remove_member", "request_stock_adjustment", "save_product", "save_supplier", "set_buffer_days", "set_reorder_level", "show_week_dashboard", "whoami",
     ]);
     expect(names(tools.filter((t: Tool) => !t.annotations.readOnlyHint))).toEqual([
       "approve_purchase_order", "cancel_order_remainder", "create_purchase_order", "decide_stock_request", "invite_member", "receive_goods", "record_daily_sales",
-      "remove_member", "request_stock_adjustment", "save_product", "save_supplier", "set_reorder_level",
+      "remove_member", "request_stock_adjustment", "save_product", "save_supplier", "set_buffer_days", "set_reorder_level",
     ]);
-    expect(names(tools.filter((t: Tool) => t.annotations.destructiveHint))).toEqual(["cancel_order_remainder", "remove_member", "save_product", "save_supplier", "set_reorder_level"]);
+    expect(names(tools.filter((t: Tool) => t.annotations.destructiveHint))).toEqual(["cancel_order_remainder", "remove_member", "save_product", "save_supplier", "set_buffer_days", "set_reorder_level"]);
     expect(names(tools.filter((t: Tool) => t.annotations.openWorldHint))).toEqual([]); // nothing leaves this server
   });
 

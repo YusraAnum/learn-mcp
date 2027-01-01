@@ -8,16 +8,23 @@
 // "oauth_query", and the server answers { redirect: true, url } with the
 // next stop: another page, or the client's redirect_uri with the code.
 
+// Light or dark follows the phone's or computer's own setting, like the screens.
 const style = `
-  body { font-family: system-ui, sans-serif; max-width: 26rem; margin: 4rem auto; padding: 0 1rem; color: #1a1a1a; }
+  :root { color-scheme: light dark; --text: #1f2328; --page: #ffffff; --line: #8c959f; --soft: #f2f2f2; --error: #b00020; }
+  @media (prefers-color-scheme: dark) {
+    :root { --text: #ececec; --page: #1e1e1e; --line: #8b8b8b; --soft: #333333; --error: #ff9a9a; }
+  }
+  body { font-family: system-ui, sans-serif; line-height: 1.45; max-width: 26rem; margin: clamp(1.5rem, 8vh, 4rem) auto; padding: 0 1rem; color: var(--text); background: var(--page); overflow-wrap: anywhere; }
   h1 { font-size: 1.4rem; }
   label { display: block; margin: .8rem 0 .2rem; }
-  input, button { font: inherit; padding: .5rem; width: 100%; box-sizing: border-box; }
-  button { margin-top: 1rem; cursor: pointer; }
+  input, button { font: inherit; min-height: 44px; padding: .5rem; width: 100%; box-sizing: border-box; color: var(--text); background: var(--page); border: 1px solid var(--line); border-radius: 8px; }
+  button { margin-top: 1rem; cursor: pointer; background: var(--soft); }
+  button:disabled { opacity: .6; cursor: default; }
   .row { display: flex; gap: .5rem; } .row button { flex: 1; }
-  .error { color: #b00020; min-height: 1.2rem; }
-  fieldset { margin: 1rem 0; } fieldset label { display: flex; gap: .5rem; align-items: baseline; } fieldset input { width: auto; }
-  code { background: #f2f2f2; padding: .1rem .3rem; }
+  .error { color: var(--error); min-height: 1.2rem; }
+  fieldset { margin: 1rem 0; border: 1px solid var(--line); border-radius: 8px; }
+  fieldset label { display: flex; gap: .5rem; align-items: baseline; } fieldset input { width: auto; min-height: 0; }
+  code { background: var(--soft); padding: .1rem .3rem; }
 `;
 
 // Shared helper: post JSON with the signed query, then follow the redirect.

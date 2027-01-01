@@ -7,8 +7,10 @@
 // screen only as the result of a tool call, which is scoped to the caller.
 import { registerAppResource, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import type { McpServer } from "@modelcontextprotocol/server";
+import orderCardHtml from "../widgets/dist/order-card.html?raw";
 import reorderFormHtml from "../widgets/dist/reorder-form.html?raw";
 import stockTableHtml from "../widgets/dist/stock-table.html?raw";
+import weekHtml from "../widgets/dist/week.html?raw";
 
 interface ScreenFile {
   name: string;
@@ -23,10 +25,11 @@ interface ScreenFile {
 }
 
 export const STOCK_TABLE_URI = "ui://stockroom/stock-table-v1.html";
+export const ORDER_CARD_URI = "ui://stockroom/order-card-v1.html";
+export const WEEK_URI = "ui://stockroom/week-v1.html";
 export const REORDER_FORM_URI = "ui://stockroom/reorder-form-v1.html";
 
-// The order card and dashboard come next. Each also needs its name
-// in WIDGETS in scripts/build-widgets.ts.
+// Each also needs its name in WIDGETS in scripts/build-widgets.ts.
 const SCREENS: ScreenFile[] = [
   {
     name: "stock-table",
@@ -39,6 +42,18 @@ const SCREENS: ScreenFile[] = [
     uri: REORDER_FORM_URI,
     description: "An order for one product, with a suggested quantity to check and change. For when the user hasn't said how many.",
     html: reorderFormHtml,
+  },
+  {
+    name: "order-card",
+    uri: ORDER_CARD_URI,
+    description: "One order with its history, and for a manager the buttons to approve or reject it. For a new order, use the reorder form.",
+    html: orderCardHtml,
+  },
+  {
+    name: "week",
+    uri: WEEK_URI,
+    description: "The shop's last 7 days in four parts: sold, low stock, goods in and damaged, and orders. For one of these alone, use its own screen or a sentence.",
+    html: weekHtml,
   },
 ];
 
