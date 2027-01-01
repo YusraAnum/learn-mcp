@@ -1,0 +1,105 @@
+# Step 21: from a commit to the live app.
+#   every push:   tests, typecheck, architecture check, one build per environment
+#   on main:      that build goes to staging, and is checked there
+#   production:   waits for a person's approval, then gets the build made above
+#
+# The two deploy jobs take the Cloudflare token from the GitHub environment they
+# name. They have names of their own, because step 18 uses another Cloudflare
+# account. "step-21-production" must have a required reviewer, and both must allow
+# only the main branch: a branch can change this file, but not that. Before they
+# are set up a deploy fails, because it has no token.
+# Database migrations are not run here: a person runs them first (RELEASE.md).
+name: step-21
+on:
+  push:
+    # Notes and pictures don't change the app, so they start no release.
+    paths:
+      - "step-21-capstone-mcp-app/**"
+      - ".github/workflows/step-21.yml"
+      - "!step-21-capstone-mcp-app/**.md"
+      - "!step-21-capstone-mcp-app/**.png"
+  workflow_dispatch:
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: step-21-capstone-mcp-app
+env:
+  CF_SEND_TELEMETRY: "false"
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      # The rules in ARCHITECTURE.md. Needs nothing installed.
+      - run: bash scripts/check-architecture.sh
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: npm ci
+      - run: npm run typecheck
+  tests:
+    # With the cross-tenant suite (test/tenancy/cross-tenant.test.ts).
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: { shard: [1, 2, 3] }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: npm ci
+      - run: npm test -- --shard=${{ matrix.shard }}/3
+  build:
+    # Built once here. The deploy jobs never build, so what was checked on
+    # staging and what goes to production come from the same commit and packages.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix: { mode: [staging, production] }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: npm ci
+      - run: npm run -s build:widgets
+      - run: npx cf build --mode ${{ matrix.mode }}
+      - run: npx cf deploy --prebuilt --mode ${{ matrix.mode }} --dry-run
+      - uses: actions/upload-artifact@v7
+        with:
+          name: step-21-${{ matrix.mode }}
+          path: step-21-capstone-mcp-app/.cloudflare/output
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+  staging:
+    needs: [checks, tests, build]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: step-21-staging
+    concurrency: step-21-staging
+    steps: &deploy
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: step-21-${{ github.job }}
+          path: step-21-capstone-mcp-app/.cloudflare/output
+      # The version is named after its commit, and the next line checks that it is live.
+      - run: |
+          npx cf deploy --prebuilt --mode ${{ github.job }} --tag "${GITHUB_SHA::12}"
+          npm run live -- ${{ github.job }} "$GITHUB_SHA"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      - run: npm run smoke -- ${{ github.job }}
+  production:
+    needs: staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: step-21-production
+    concurrency: step-21-production
+    steps: *deploy

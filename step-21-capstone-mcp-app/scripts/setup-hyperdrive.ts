@@ -1,11 +1,11 @@
 // One command for the connector passwords and the Hyperdrive configs, for the
 // shared database and every dedicated one:
-//   npm run db:setup-hyperdrive
+//   npm run db:setup-hyperdrive -- staging      (or production)
 //
 // 1. Development (.env): gives stockroom_connector a new random password in
 //    each database and writes its direct connection string into .env as
 //    CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_<binding> (for cf dev).
-// 2. Production (.env.production): for each database without a Hyperdrive
+// 2. Staging (.env.staging) or production (.env.production): for each database without a Hyperdrive
 //    config, a new random password and a config with query caching disabled
 //    (book lesson 19.9): "learn-mcp-step-21" for the shared database,
 //    "learn-mcp-step-21-enterprise" for HYPERDRIVE_ENTERPRISE, and so on.
@@ -33,7 +33,7 @@ const ROLE = "stockroom_connector";
 const LOCAL_VAR = "CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_";
 const STEP_DIR = join(import.meta.dirname, "..");
 const DEV_ENV = join(STEP_DIR, ".env");
-const TARGET = "production";
+const TARGET = process.argv[2];
 const fileOf = (name: string) => join(STEP_DIR, `.env.${name}`);
 const CF_BIN = join(STEP_DIR, "node_modules", "cf", "bin", "cf");
 const CF_TIMEOUT_MS = 60_000; // a call normally takes about 3 seconds
@@ -75,7 +75,7 @@ function owners(file: string): Map<string, URL> {
 
 /** In production: HYPERDRIVE -> learn-mcp-step-21; HYPERDRIVE_ENTERPRISE -> learn-mcp-step-21-enterprise. */
 function configName(binding: string): string {
-  return environments[TARGET].worker + binding.slice(SHARED_BINDING.length).toLowerCase().replaceAll("_", "-");
+  return environments[TARGET as "staging" | "production"].worker + binding.slice(SHARED_BINDING.length).toLowerCase().replaceAll("_", "-");
 }
 
 function newPassword(): string {
@@ -143,11 +143,12 @@ function existingConfigs(): Map<string, string> {
 }
 
 async function main(): Promise<void> {
+  if (TARGET !== "staging" && TARGET !== "production") throw new SafeError("Say which one: npm run db:setup-hyperdrive -- staging (or production)");
   // A step without a migration has no development branches, so no .env.
   const dev = existsSync(DEV_ENV) ? owners(DEV_ENV) : new Map<string, URL>();
   const target = owners(fileOf(TARGET));
   // Two environments on one branch would share their customers' data.
-  const others = [...dev.values()];
+  const others = [DEV_ENV, fileOf(TARGET === "staging" ? "production" : "staging")].filter((f) => existsSync(f)).flatMap((f) => [...owners(f).values()]);
   const hosts = new Set([...target.values()].map((url) => url.hostname));
   if (hosts.size !== target.size || others.some((url) => hosts.has(url.hostname))) throw new SafeError("Two env files, or two lines of one, name the same Neon branch. Each needs its own.");
 

@@ -1,14 +1,16 @@
 // Which build is live, and does it get all the traffic?
-//   npm run live                 shows it
-//   npm run live -- <commit>     also fails if it isn't that commit's build
+//   npm run live -- staging              shows it
+//   npm run live -- staging <commit>     also fails if it isn't that commit's build
 //
-// It needs a version named after its commit (npm run deploy -- --tag <commit>). The smoke check can't tell one build from another.
+// The pipeline names each version after its commit (cf deploy --tag) and runs
+// this after the deploy. The smoke check can't tell one build from another.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { environments } from "../environments.ts";
 
-const [commit] = process.argv.slice(2);
-const { worker } = environments.production;
+const [name, commit] = process.argv.slice(2);
+if (name !== "staging" && name !== "production") throw new Error("Say which one: npm run live -- staging (or production)");
+const { worker } = environments[name];
 
 function cf(...args: string[]): unknown {
   const step = join(import.meta.dirname, "..");

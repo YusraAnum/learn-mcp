@@ -1,14 +1,18 @@
 // The first check after every deploy, without signing in:
-//   npm run smoke
+//   npm run smoke -- staging      (or production)
 //
 // It proves that a server built for this address answers there: it names that
 // address as its own, turns away a call without a sign-in, and doesn't take a
-// made-up token. Run it before anything else.
+// made-up token. The pipeline runs it, so a broken deploy stops there.
 // It doesn't prove which build is live (npm run live) or that the databases
 // answer (npm run tenants, signed in).
 import { environments } from "../environments.ts";
 
-const name = "production";
+const name = process.argv[2];
+if (name !== "staging" && name !== "production") {
+  console.error("Say which one: npm run smoke -- staging (or production)");
+  process.exit(1);
+}
 const { url } = environments[name];
 const failures: string[] = [];
 

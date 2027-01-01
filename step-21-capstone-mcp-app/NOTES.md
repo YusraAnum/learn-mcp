@@ -14,7 +14,7 @@ Live `/mcp` URL: https://learn-mcp-step-21.learn-mcp-4.workers.dev/mcp
 - **1 January 2027, the second screen.** The reorder form opens with `open_reorder_form`, for one product, and saves through `create_purchase_order`. Looked at in the preview at phone width: a changed quantity, an empty form, a product without sales, and a lost connection.
 - **Roles:** the shop's manager is `admin` and staff are `member`, the two roles the sign-in database already has.
 - **Events and the Workflow come back with the two extras (prompt 6),** taken from step 20 and adapted to stock, so no unused code waits here until then.
-- **Resources:** a new D1 database, `learn-mcp-step-21-auth`, for sign-in. A new Neon project, `moiz-stockroom-inventory` (Ohio, Postgres 18), for the shop's data, with all nine migrations applied and no problem found by the role check. The Worker reaches it through its own Hyperdrive config, `learn-mcp-step-21`, with query caching off. First deployed on 1 January 2027. Nothing is shared with step 20, which stays as it was.
+- **Resources:** a new D1 database, `learn-mcp-step-21-auth`, for sign-in. A new Neon project, `moiz-stockroom-inventory` (Ohio, Postgres 18), for the shop's data, with all ten migrations applied and no problem found by the role check. The Worker reaches it through its own Hyperdrive config, `learn-mcp-step-21`, with query caching off. First deployed on 1 January 2027. Nothing is shared with step 20, which stays as it was.
 - **1 January 2027, the first test in Claude (web), by Yusra, with made-up goods in a test company.** What happened:
 
    | Said or done | Result |
@@ -31,6 +31,7 @@ Live `/mcp` URL: https://learn-mcp-step-21.learn-mcp-4.workers.dev/mcp
    | "Order 20 Chips from Sample Snacks", then "Approve order 4. The supplier said the goods come today" (decision 22) | Order 4, expected 1 January. Claude took the sentence as the yes again. In Cloudflare its run sleeps until 2 January, 9:00 in Pakistan. The result of that morning is still to come |
 
    Not tried there yet: saving an order from the form, the helper's account, a phone, and ChatGPT.
+- **1 January 2027, staging and the pipeline (prompt 7).** Staging is a second copy of the app, https://learn-mcp-step-21-staging.learn-mcp-4.workers.dev/mcp, with its own D1, its own Neon project, Hyperdrive config and secrets, and only the two made-up shops. It is there to catch what tests on an empty database can't: a migration that doesn't fit old records or touches other data, and an app that runs before or after its database changed. A separate Neon project, because in step 18 a review found that staging and production had the same database owner password. A push to `main` runs the tests, builds once and deploys to staging. The live app gets that same build only after Yusra approves it in GitHub (`RELEASE.md`, `.github/workflows/step-21.yml`). Known limit: the Cloudflare token can't be limited to one Worker, so GitHub's rules (only `main`, and the approval) protect the live app.
 - **Checks:** 314 tests pass, and the typecheck, build and architecture check pass.
 
 ## Design decisions

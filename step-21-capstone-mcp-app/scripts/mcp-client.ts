@@ -3,7 +3,7 @@
 //
 // You type the password there yourself: this script never sees it. It asks for
 // stock:read only, so nothing run with it can change data, whatever goes wrong.
-// The token goes into .env.token-alice-production, which git ignores, and is never printed.
+// The token goes into .env.token-alice-staging, which git ignores, and is never printed.
 // It runs out after about an hour: then sign in again.
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -12,7 +12,8 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { environments } from "../environments.ts";
 
-export const ENVIRONMENT = "production"; // the only live server of this step
+// Staging, unless --production is given: a release is checked there first.
+export const ENVIRONMENT = process.argv.includes("--production") ? "production" : "staging";
 export const SERVER = environments[ENVIRONMENT].url;
 const REDIRECT_PORT = 33418;
 const REDIRECT = `http://127.0.0.1:${REDIRECT_PORT}/callback`;

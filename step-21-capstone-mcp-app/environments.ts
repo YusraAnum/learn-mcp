@@ -1,5 +1,5 @@
-// The two environments, in one place: this computer, and the live server. Staging
-// is added later in this step; until then npm run deploy runs every test first. cloudflare.config.ts builds from this
+// The environments, in one place: this computer, staging, and the live app
+// (RELEASE.md). cloudflare.config.ts builds from this
 // list and the check scripts take their addresses from it, so a check can't look
 // at one server while a deploy goes to another. No secret is in this file: an ID
 // is only a name, and it is useless without a login to the account.
@@ -20,6 +20,14 @@ export interface Environment {
 }
 
 export const environments = {
+  // A copy to try every change on first, with made-up data only.
+  staging: {
+    worker: "learn-mcp-step-21-staging",
+    url: "https://learn-mcp-step-21-staging.learn-mcp-4.workers.dev",
+    authDb: "11a6e984-c6a9-4ea2-a06e-7e50632f79be",
+    hyperdrive: "67159104cc6f4a7085971bd9b7f651b1",
+    rateLimit: "2102",
+  },
   // This step's own resources. Never put step 20's IDs here, or this Worker would
   // write to step 20's databases.
   production: {
@@ -44,7 +52,11 @@ const development: Environment = {
 
 /** The environment for a mode. A mode nobody knows stops the build. */
 export function environmentFor(mode: string | undefined): Environment {
-  if (mode === "production") return environments[mode];
+  if (mode === "production" && !process.env.CI && process.env.PRODUCTION_BY_HAND !== "yes") {
+    // cf takes "production" when no mode is given, so a bare cf deploy ends here too.
+    throw new Error("The live app is built by GitHub, after the tests and an approval (RELEASE.md). In an emergency: PRODUCTION_BY_HAND=yes.");
+  }
+  if (mode === "staging" || mode === "production") return environments[mode];
   if (mode === undefined || mode === "development" || mode === "test") return development;
-  throw new Error(`Unknown mode "${mode}". Use development or production.`);
+  throw new Error(`Unknown mode "${mode}". Use development, staging or production.`);
 }
