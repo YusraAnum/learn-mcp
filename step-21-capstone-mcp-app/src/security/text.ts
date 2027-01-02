@@ -8,7 +8,14 @@
 // that reverse the reading direction, and "tag" characters.
 const HIDDEN = "\\p{Cc}\\p{Zl}\\p{Zp}\\u202A-\\u202E\\u2066-\\u2069\\u{E0000}-\\u{E007F}";
 /** One line of ordinary, visible text. */
-export const VISIBLE_LINE = new RegExp(`^[^${HIDDEN}]*$`, "u");
+const VISIBLE_LINE = new RegExp(`^[^${HIDDEN}]*$`, "u");
+
+/**
+ * For .refine(), never .regex(): a regex is shown in the tool list, and this one
+ * is written in JavaScript's own way. An AI app in another language can't read it
+ * (Python: "bad escape \p"), and may then drop every tool of this server.
+ */
+export const isVisibleLine = (text: string): boolean => VISIBLE_LINE.test(text);
 const hidden = new RegExp(`[${HIDDEN}]`, "gu");
 
 /** People's text for a summary: one line, in quotes, never longer than `max`. */

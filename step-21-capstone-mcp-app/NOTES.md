@@ -34,7 +34,68 @@ Live `/mcp` URL: https://learn-mcp-step-21.learn-mcp-4.workers.dev/mcp
 - **1 January 2027, staging and the pipeline (prompt 7).** Staging is a second copy of the app, https://learn-mcp-step-21-staging.learn-mcp-4.workers.dev/mcp, with its own D1, its own Neon project, Hyperdrive config and secrets, and only the two made-up shops. It is there to catch what tests on an empty database can't: a migration that doesn't fit old records or touches other data, and an app that runs before or after its database changed. A separate Neon project, because in step 18 a review found that staging and production had the same database owner password. A push to `main` runs the tests, builds once and deploys to staging. The live app gets that same build only after Yusra approves it in GitHub (`RELEASE.md`, `.github/workflows/step-21.yml`). Known limit: the Cloudflare token can't be limited to one Worker, so GitHub's rules (only `main`, and the approval) protect the live app.
 - **1 January 2027, the first release through the pipeline.** Commit `9b409da`. The first run stopped at staging, before the live app: Cloudflare refused the token saved in GitHub (error 9106), because something else had been pasted in its place. After a new token value the second run passed on staging, waited, and went live when Yusra approved it: version `28efc403`, 314 tests passed on GitHub too, smoke check passed. No app code or database change in it. The way back was `f0ff82c0`. Not done for this release: a signed-in check on staging that no shop sees another. It is due before the next one.
 - **2 January 2027, the confirm card (decision 24).** Looked at in the preview at phone width, light and dark: saved, not saved, a card that was already used, and a chat app that lets screens call nothing. On staging, Claude (web) asked with its own form ("Type save to confirm") and waited, although the sentence said "save kar do". So in Claude the form is the yes, and the card is for apps without forms. Still to check: ChatGPT, and that it keeps the card's token from its model.
-- **Checks:** 326 tests pass, and the typecheck, build and architecture check pass.
+- **2 January 2027, a second order asks first (decision 20).** Commit `3c6c05b` is on staging, where the pipeline put it after every check passed. The live app doesn't have it yet.
+- **2 January 2027, ChatGPT saw no tools.** It signed in and read the tool list, but the chat had no tool. The likely cause: the rule against hidden characters in names was shown in the list as a JavaScript pattern, which other languages can't read. Claude could, so Claude had shown no problem. The rule now runs only in the server. To be confirmed in ChatGPT.
+- **Checks:** 327 tests pass, and the typecheck, build and architecture check pass.
+
+## Architecture
+
+```mermaid
+flowchart TD
+  U["Moiz or his helper<br/>Claude or ChatGPT"] -->|"/mcp, with a token"| W["Worker learn-mcp-step-21<br/>sign-in check, limits, company and role"]
+  U <-->|"sign-in page"| A["Better Auth"]
+  A --- D1[("D1<br/>sign-in data only")]
+  W --- A
+  W -->|"count each user's calls"| DO["Durable Object<br/>rate limits"]
+  W --> T["Tools"]
+  T --> UI["Screens: stock table, reorder form,<br/>order card, confirm card, week"]
+  T -->|"forTenant(): the company is set<br/>for each transaction"| H["Hyperdrive<br/>query caching off"]
+  H --> N[("Neon Postgres<br/>row-level security forced")]
+  T -->|"an order is approved"| WF["Workflow<br/>sleeps until the delivery day"]
+  WF -->|"still late: an alert"| H
+```
+
+A change takes two steps. The tool first checks the input and the role, and returns a question with a sealed token that works once, for the same user, company and change. Only the yes in the form, or the tap on the card, saves it. `ARCHITECTURE.md` has the rules for which file may do what.
+
+## Setup
+
+For a new copy of this app, in new Cloudflare and Neon accounts:
+
+1. `npm install` in this folder.
+2. Make a D1 database for sign-in, and put its ID in `environments.ts`. Apply `migrations/` to it.
+3. Make a Neon project. Put the owner's direct address in `.env.production` (see `.env.example`), then `npm run db:migrate:all:prod` and `npm run db:roles:prod`.
+4. Make the Hyperdrive config for the role `stockroom_connector`, never the owner, with query caching off, and put its ID in `environments.ts`.
+5. Set the two secrets named in `.dev.vars.example`, each with its own value, in your own terminal.
+6. Do the same for staging, with its own database, project and secrets.
+7. Release as `RELEASE.md` says. Then add the `/mcp` address in Claude or ChatGPT as a custom connector, sign in and choose the shop.
+
+## Limits
+
+- **No prices**, so no revenue, profit or stock value.
+- **No notification on the phone.** An alert waits in the app until somebody asks or records the day's sales.
+- **The app is only as right as its entries.** A sale nobody records isn't in the stock. A count corrects it.
+- **Sales are recorded once a day**, so during the day the stock shown is higher than on the shelf.
+- **Expiry dates aren't tracked.** An expired packet is reported when somebody finds it.
+- **It needs the internet and an AI app** on the phone. There is no offline mode.
+- **The AI can mishear a number.** That is why nothing is saved before the person has seen the quantities and said yes.
+
+## Demo script
+
+Draft, under three minutes, in a test shop with made-up goods. Yusra changes it to her own words.
+
+| Time | Say to the app | Show |
+| --- | --- | --- |
+| 0:00 | | The problem in one sentence: a paper register, and a customer who leaves because the sugar ran out |
+| 0:20 | "Kya kya khatam ho raha hai?" | The stock table, the most urgent first |
+| 0:45 | "Aaj 4 cheeni aur 3 ghee bik gaye." | The question with the quantities. Nothing is saved before the yes |
+| 1:15 | "Tel mangwana hai, kitna mangwaun?" | The reorder form, and what is already ordered |
+| 1:45 | As the helper: "Order 3 manzoor kar do." | It is refused: only the manager approves |
+| 2:05 | As the manager: "Order 3 dikhao." | The order card, then the approval |
+| 2:35 | "Is hafte dukaan kaisi chali?" | The week |
+
+## Price
+
+To be decided by Yusra, after the demo with Moiz.
 
 ## Design decisions
 

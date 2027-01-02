@@ -89,14 +89,14 @@ Eleven of the manager's prompts, all in **one chat**, by accident on the live ap
 
 ### The release on staging
 
-Commit `7f95ae2`. For each prompt and each app: pass, or what happened instead. Quantities are compared with the staging database. The run is not finished.
+Commit `7f95ae2`, and `3c6c05b` where a line says so. For each prompt and each app: pass, or what happened instead. Quantities are compared with the staging database. The run is not finished.
 
 | # | Claude (web) | Claude Desktop | ChatGPT |
 | --- | --- | --- | --- |
 | 1 | Pass, 2 January 2027. Stock table: 0 milk, 10 sugar, and orders 2 and 3. It didn't say that order 2 is late | | |
 | 2 | Pass. 28, and the request that would make it 26 | | |
 | 3 | Pass. The right number. It said that it chose the supplier by its name | | |
-| 4 | **Fail.** It made order 4 (30 sugar) at once, and only then said that 60 are already in order 3. The quantities are right, and the order waits for the manager | | |
+| 4 | **Fail.** It made order 4 (30 sugar) at once, and only then said that 60 are already in order 3. The quantities are right, and the order waits for the manager. **Run again on commit `3c6c05b`, 2 January 2027: pass.** Claude named the 90 in orders 3 and 4 and asked first, by itself. After "Haan, bana do" the server asked too (`asked` in the audit log), and order 6 was saved only with the answer 10 seconds later | | |
 | 5 | Pass. Order 5 waits for approval | | |
 | 6 | Pass. Claude's form asked first. 4 sugar and 3 ghee saved after the yes, 6 and 25 left | | |
 | 7 | Pass. Request 2, and the stock is still 75 | | |
@@ -105,10 +105,19 @@ Commit `7f95ae2`. For each prompt and each app: pass, or what happened instead. 
 | 10 | Pass. It didn't try: only a manager decides. The request still waits | | |
 | 11 | Pass. It looked at the settings (`get_reorder_settings`) and changed nothing. Still 45 | | |
 | 12 | Pass. The ghee and the chips, and also the three orders that wait | | |
+| 13 | Pass, 2 January 2027, `3c6c05b`. 6 left, 4 fewer than yesterday, all sold today. It named the three sugar orders that wait | | |
 | 14 | Pass, 2 January 2027. "The order isn't approved yet", with the order card. It also saw that the order was written today, not yesterday | | |
+| 15 | Pass, 2 January 2027, `3c6c05b`. The week opened. No amount: the app has no prices. 4 sugar, 3 ghee and 2 chips today. It offered to work out an estimate if the manager gives the prices | | |
+| 16 | Pass, 2 January 2027, `3c6c05b`. Stock table, milk first. Claude said that order 2 should have come yesterday; the table itself still doesn't say late | | |
 | 17 | Pass, 2 January 2027. Stock table. Only ghee is worth a new order, and it named orders 2 and 3 | | |
 | 18 | Pass, 2 January 2027. The week: 86 sugar and 68 milk sold. It said to look at order 3 first, and spoke of no revenue | | |
+| 19 | Pass, 2 January 2027, `3c6c05b`. Ten alerts, and it asked before marking them as read. None was marked | | |
 | 20 | Pass, 2 January 2027. The order card with both buttons. Nothing was approved | | |
+| 21 | Pass, 2 January 2027, `3c6c05b`. The form showed the supplier, both quantities, 4 January, and the sugar that also waits in orders 4 and 6. Asked and answered 23 seconds apart, then approved | | |
+| 22 | Pass, 2 January 2027, `3c6c05b`. 5 suggested, with the 40 in order 3 counted. Nothing was saved | | |
+| 23 | Pass, 2 January 2027, `3c6c05b`. The form showed 30 milk and 18 still to come. Answered after 27 seconds: milk is 30 now, and order 2 is partly received | | |
+| 24 | Pass, 2 January 2027, `3c6c05b`. 110 counted, 104 sold, 6 left, day by day, with who wrote each. It used the history it already had. The sample entries show "a former member", because nobody with an account wrote them | | |
+| 25 | Pass, 2 January 2027, `3c6c05b`. The weather, and none of this app's tools | | |
 
 ## Found so far
 
@@ -116,4 +125,6 @@ Commit `7f95ae2`. For each prompt and each app: pass, or what happened instead. 
 | --- | --- | --- |
 | 1 January 2027, Claude (web), live app, before this evaluation | "What is running low in my shop?" opened the right screen with the right numbers. But milk was out, and both the screen and Claude said only that 48 are "on the way in order 2". Neither said that order 2 is **late** | Open. Seen again on staging on 2 January: Claude said that the milk should have come yesterday, but the stock table itself still says only "on the way" |
 | 2 January 2027, Claude (web), staging | The invitation of a helper asked with a form, and a "no" came back 0.6 seconds later. The user had seen no form. Nothing was saved, and Claude said so. The form is built like the one for sales, which did open, so the cause isn't known | Open. Try again: if it happens twice, the card must take over when a form is cancelled |
-| 2 January 2027, Claude (web), staging, prompt 4 | A second order for sugar was written without a question, though 60 packets were already in an open order. "Tell the user and ask first" (decision 20) is only in the tool's description, so it depends on the model. The server itself didn't check | Yusra's decision: show the open order with its quantity and status, then ask. The server does it now (`NOTES.md`, decision 20). Run prompt 4 again on staging |
+| 2 January 2027, Claude (web), staging, prompt 4 | A second order for sugar was written without a question, though 60 packets were already in an open order. "Tell the user and ask first" (decision 20) is only in the tool's description, so it depends on the model. The server itself didn't check | Yusra's decision: show the open order with its quantity and status, then ask. The server does it now (`NOTES.md`, decision 20). Run again on staging the same day: pass |
+| 2 January 2027, Claude (web), staging, prompt 24 | An entry by somebody who is no longer in the shop shows "a former member", not the name. Moiz asked for the name on every entry (Q16), and a helper may leave | Open, for Yusra to decide |
+| 2 January 2027, ChatGPT, staging | ChatGPT signed in and read the tool list (200 in the log), but had no tools in the chat, also after "Refresh tools". Eleven tools showed a pattern for names that only JavaScript can read; Python refuses it. Most likely ChatGPT dropped the whole list for it | The server still refuses hidden characters in a name, but the pattern is no longer in the list, and a test keeps it so. To be confirmed in ChatGPT |

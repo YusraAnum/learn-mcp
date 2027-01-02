@@ -2,7 +2,7 @@
 import { z } from "zod";
 import { forTenant } from "../db";
 import { confirmationToken } from "../security/question";
-import { DATA_NOTICE, quoted, VISIBLE_LINE } from "../security/text";
+import { DATA_NOTICE, isVisibleLine, quoted } from "../security/text";
 import type { TenantContext } from "../tenant/context";
 import { requireAdmin, ToolInputError } from "./errors";
 import { readDailySales } from "./reorder-form";
@@ -27,7 +27,7 @@ export const supplierListText = ({ suppliers }: SupplierList): string =>
   suppliers.length === 0 ? "No suppliers yet." : `${suppliers.map((s) => `- ${quoted(s.name)}, ${s.phone === null ? "no phone number" : quoted(s.phone)}, usual supplier of ${s.products} product(s)`).join("\n")}${DATA_NOTICE}`;
 
 export const saveSupplierInput = z.object({
-  name: z.string().trim().min(1).max(100).regex(VISIBLE_LINE).describe("The supplier's name. If it exists already, its phone number is changed."),
+  name: z.string().trim().min(1).max(100).refine(isVisibleLine, "Use one line of ordinary text.").describe("The supplier's name. If it exists already, its phone number is changed."),
   phone: z.string().trim().regex(/^\+?[0-9][0-9 ()-]{5,28}$/, "Give a phone number.").describe("Phone number, e.g. '0300 1234567'."),
   confirmationToken,
 });

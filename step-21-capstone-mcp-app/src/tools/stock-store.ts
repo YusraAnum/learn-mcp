@@ -2,14 +2,14 @@
 import { z } from "zod";
 import { listCompanyMembers } from "../auth/members";
 import type { Db } from "../db";
-import { quoted, VISIBLE_LINE } from "../security/text";
+import { isVisibleLine, quoted } from "../security/text";
 import type { TenantContext } from "../tenant/context";
 import { ToolInputError } from "./errors";
 import type { StockLine } from "./stock-output";
 
 // --- Input -------------------------------------------------------------------
 
-const line = (max: number) => z.string().trim().min(1).max(max).regex(VISIBLE_LINE, "Use one line of ordinary text.");
+const line = (max: number) => z.string().trim().min(1).max(max).refine(isVisibleLine, "Use one line of ordinary text.");
 export const productName = line(100).describe("The product's name in your catalog, e.g. 'Sugar 1 kg'. Capitals don't matter.");
 export const supplierName = line(100).describe("The supplier's name, as list_suppliers shows it. Capitals don't matter.");
 export const unitName = line(20).describe("What one is counted in, in the plural: 'packets', 'bottles', 'kg'.");

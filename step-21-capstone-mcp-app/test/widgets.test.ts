@@ -16,6 +16,20 @@ beforeAll(async () => {
   user = await signUpAndConnect();
 });
 
+describe("the tool list", () => {
+  // Found on 2 January 2027: ChatGPT connected, read the list, and had no tools.
+  it("has only patterns that a client in another language can read", async () => {
+    const { tools } = await rpc(user.token, "tools/list");
+    const patterns: string[] = [];
+    JSON.stringify(tools, (key, value) => {
+      if (key === "pattern" && typeof value === "string") patterns.push(value);
+      return value;
+    });
+    expect(patterns.length).toBeGreaterThan(0);
+    expect(patterns.filter((p) => /\\[pP]\{|\\u/.test(p))).toEqual([]);
+  });
+});
+
 describe("a tool with a screen", () => {
   for (const [tool, uri] of Object.entries(SCREENS)) {
     it(`${tool} names a screen that exists`, async () => {
