@@ -81,7 +81,7 @@ These ask first: `invite_member`, `remove_member`, `record_daily_sales`, `receiv
 
 `mark_alerts_read` doesn't ask, because nothing is lost by it: only a manager can use it, a read alert stays in the list, and a low product still shows as low everywhere else.
 
-These don't: `request_stock_adjustment` and `create_purchase_order`, because a manager decides on them anyway, and adding a new product or supplier, because nothing is replaced.
+`create_purchase_order` asks only when the same goods are already in an open order (`NOTES.md`, decision 20). These don't ask: `request_stock_adjustment` and a first order, because a manager decides on them anyway, and adding a new product or supplier, because nothing is replaced.
 
 **What our bind function puts in the seal.** The SDK's codec signs, adds the expiry and compares in constant time. It binds only what we give it:
 

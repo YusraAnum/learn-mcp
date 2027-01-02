@@ -29,7 +29,7 @@ export const STOCK_TABLE_URI = "ui://stockroom/stock-table-v2.html";
 export const ORDER_CARD_URI = "ui://stockroom/order-card-v2.html";
 export const CONFIRM_URI = "ui://stockroom/confirm-card-v1.html";
 export const WEEK_URI = "ui://stockroom/week-v2.html";
-export const REORDER_FORM_URI = "ui://stockroom/reorder-form-v1.html";
+export const REORDER_FORM_URI = "ui://stockroom/reorder-form-v2.html";
 
 // Each also needs its name in WIDGETS in scripts/build-widgets.ts.
 const SCREENS: ScreenFile[] = [

@@ -63,6 +63,7 @@ describe("every tool that can't be undone asks first, and does nothing yet", () 
     ["receive_goods", { items: [{ product: "alice_marker product", quantity: 3 }] }, /as received.*3 packets/s],
     ["decide_stock_request", { request: 1, decision: "approve" }, /The stock goes from 10 to 8/],
     ["approve_purchase_order", { order: 1, decision: "approve" }, /30 packets.*still have to phone/s],
+    ["create_purchase_order", { supplier: "alice_marker supplier", items: [{ product: "alice_marker product", quantity: 5 }] }, /Already ordered.*in order 1.*waiting for approval.*in order 2.*still want to write a new order.*5 packets/s],
     ["cancel_order_remainder", { order: 2 }, /still to come from order 2.*30 packets/s],
     ["save_supplier", { name: "alice_marker supplier", phone: "0300 7654321" }, /from "0300 1234567" to "0300 7654321"/],
     ["save_product", { name: "alice_marker product", unit: "boxes" }, /counted in "boxes" \(now "packets"\)/],

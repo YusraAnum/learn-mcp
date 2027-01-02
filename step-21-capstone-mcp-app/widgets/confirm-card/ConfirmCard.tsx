@@ -16,6 +16,7 @@ function label({ tool, args }: Ask): string {
   if (tool === "cancel_order_remainder") return "Cancel the rest";
   if (tool === "remove_member") return "Remove";
   if (tool === "invite_member") return "Invite";
+  if (tool === "create_purchase_order") return "Order anyway";
   return "Save";
 }
 

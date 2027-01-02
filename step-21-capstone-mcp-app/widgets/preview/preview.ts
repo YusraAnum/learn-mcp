@@ -137,7 +137,10 @@ bridge.oncalltool = async ({ name, arguments: args }) => {
   log.textContent = `${name} ${JSON.stringify(args)}`;
   if (wanted === "error") return { isError: true, content: [{ type: "text" as const, text: `${name}: The stock database did not answer in time. It may be waking up; try again in a few seconds.` }] };
   if (wanted === "lost") throw new Error("connection lost");
-  if (name === "create_purchase_order") return answer(savedOrder(args ?? {}));
+  if (name === "create_purchase_order") {
+    const question = 'Already ordered, and not here yet:\n- 60 packets of "Sugar 1 kg" in order 101 to "Sample Grocery Traders": waiting for approval\nDo you still want to write a new order to "Sample Grocery Traders"?\n- 30 packets of "Sugar 1 kg"\nThe new order comes on top of that. It waits for a manager\'s approval.';
+    return wanted === "double" && !args?.confirmationToken ? asks(name, args ?? {}, question) : answer(savedOrder(args ?? {}));
+  }
   if (name === "record_daily_sales") {
     if (wanted === "used") return { isError: true, content: [{ type: "text" as const, text: "record_daily_sales: This confirmation was already used. Nothing was changed by this call." }] };
     return answer({ entries: [] });

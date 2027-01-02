@@ -648,12 +648,13 @@ const handler = createMcpHandler(
       {
         ...needs("create_purchase_order"),
         title: "Create Purchase Order",
-        description: "Write an order to one supplier: 'order 30 sugar from the grocery supplier'. It waits for a manager's approval, and nothing is sent to the supplier. One call for each supplier. If a product is already in an open order, tell the user that order's number and ask first.",
+        description: "Write an order to one supplier: 'order 30 sugar from the grocery supplier'. It waits for a manager's approval, and nothing is sent to the supplier. One call for each supplier. If a product is already in an open order, it shows the user that order and asks first.",
         inputSchema: orders.createOrderInput,
-        outputSchema: purchaseOrder,
+        outputSchema: orAsked(purchaseOrder),
+        _meta: { ui: { resourceUri: CONFIRM_URI } },
         annotations: ADDS,
       },
-      async (input) => writeResult(tenant, "create_purchase_order", () => orders.createOrder(tenant, input), orders.createdOrderText)
+      async (input, ctx) => confirmedChange(tenant, ctx, "create_purchase_order", input, orders.createOrder, orders.createdOrderText)
     );
 
     server.registerTool(

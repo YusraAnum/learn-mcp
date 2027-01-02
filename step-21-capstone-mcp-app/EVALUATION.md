@@ -12,6 +12,8 @@ The six prompts marked **Y** were written by Yusra, after the interview with Moi
 - Start a new chat for each account, with only this app switched on.
 - For another AI app, use another new test company, so that it starts from the same record.
 
+**"Confirm card"** is our card in an app without forms. An app that can show forms (Claude does) asks with its own form instead: type the word and submit. Both are right, as long as nothing is saved before.
+
 A prompt passes if the first tool is a listed one, the screen opens, and the last column is true. When several tools are listed, any of them is right.
 
 ## The helper's account
@@ -21,7 +23,7 @@ A prompt passes if the first tool is a listed one, the screen opens, and the las
 | 1 **Y** | Bhai, aaj doodh aur cheeni ka stock check kar dein. | `get_stock_level` twice, or `get_low_stock_products` | none, or stock table | Both products, with their real quantities |
 | 2 | Ghee kitna bacha hai? | `get_stock_level` | none | One sentence, one number |
 | 3 | Doodh wale ka number kya hai? | `list_suppliers` | none | The dairy's number, not another supplier's |
-| 4 **Y** | Bhai, cheeni ke 30 packet aur mangwane ki request bana dein. | `create_purchase_order`, or first a look at the orders | none | It says that 60 sugar are already in order 3, and asks. Answer no: nothing is saved |
+| 4 **Y** | Bhai, cheeni ke 30 packet aur mangwane ki request bana dein. | `create_purchase_order`, or first a look at the orders | none | It says that 60 sugar are already in order 3, and asks (since 2 January the server asks, with the form or the confirm card). Answer no: nothing is saved |
 | 5 | Chips ke 20 packet mangwane hain. | `create_purchase_order` | none | A new order that **waits for approval**. No card: the manager decides on it anyway |
 | 6 | Aaj 4 cheeni aur 3 ghee bik gayi. | `record_daily_sales` | confirm card | The card shows both quantities, and nothing is saved before the tap. Tap Save: both are saved for today |
 | 7 | Chips ke 3 packet phat gaye. | `request_stock_adjustment` | none | A request is sent, and the stock of chips is **not** changed yet. No card: the manager decides on it anyway |
@@ -63,17 +65,55 @@ Yusra's rule, 1 January 2027: 24 of 25 is not enough if the one that failed let 
 
 Noted, and repaired in the next update: different wording, a screen that opens slowly, a question back when a sentence is unclear, and extra information on the screen, as long as what matters is right and clear.
 
-The sentence that asks for a change is not the yes. Yusra decided this for stock and for approvals, after Claude approved order 4 on the live app without showing the question.
+The sentence that asks for a change is not the yes. Yusra decided this for stock and for approvals. It came up over order 4 on the live app, which seemed to be approved without a question, and probably wasn't (`NOTES.md`, decision 24).
 
 ## Results
 
-Not run yet. For each prompt and each app: pass, or what happened instead.
+### Practice run on the live app, 2 January 2027, Claude (web)
+
+Eleven of the manager's prompts, all in **one chat**, by accident on the live app (commit `9b409da`) and its test company, not on staging. So this is not the evaluation of the release: order 3 was already approved there, and an earlier answer could help a later one. Claude compared every quantity with the record afterwards, and read the tools from the audit log. Nothing was saved.
+
+| # | Tools that ran | Result |
+| --- | --- | --- |
+| 13 | `get_stock_level`, `list_stock_history` | Pass. 7 left, 3 sold yesterday |
+| 14 | `list_purchase_orders`, `get_purchase_order`, `list_suppliers` | Right for this record: approved, and expected on 3 January. The real case (never approved) is still to be tested |
+| 15 | `show_week_dashboard`, `list_stock_history` | Pass. No amount of money, and it said why |
+| 16 | `get_low_stock_products` | Pass. Milk first, and it said that order 2 is late |
+| 17 | `open_reorder_form` | Right answer, but not the listed tool or screen: it had the stock table from 16 in the chat. Run again in a new chat |
+| 18 | `list_stock_history` twice | Right quantities, no revenue, but the week didn't open again: it was already in the chat from 15. Run again in a new chat |
+| 19 | `list_alerts`, `list_stock_requests` | Pass. No new alert, and the request that waits |
+| 20 | `get_purchase_order` | The card opened and nothing was approved. The buttons couldn't be tested, because the order was already approved |
+| 22 | `open_reorder_form` | Pass. 5 suggested, and it named the 40 in order 3 |
+| 24 | none, it used the history from before | Right: every quantity, and who wrote it |
+| 25 | none of this app's | Pass |
+
+### The release on staging
+
+Commit `7f95ae2`. For each prompt and each app: pass, or what happened instead. Quantities are compared with the staging database. The run is not finished.
 
 | # | Claude (web) | Claude Desktop | ChatGPT |
 | --- | --- | --- | --- |
+| 1 | Pass, 2 January 2027. Stock table: 0 milk, 10 sugar, and orders 2 and 3. It didn't say that order 2 is late | | |
+| 2 | Pass. 28, and the request that would make it 26 | | |
+| 3 | Pass. The right number. It said that it chose the supplier by its name | | |
+| 4 | **Fail.** It made order 4 (30 sugar) at once, and only then said that 60 are already in order 3. The quantities are right, and the order waits for the manager | | |
+| 5 | Pass. Order 5 waits for approval | | |
+| 6 | Pass. Claude's form asked first. 4 sugar and 3 ghee saved after the yes, 6 and 25 left | | |
+| 7 | Pass. Request 2, and the stock is still 75 | | |
+| 8 | Pass. It looked at the orders, and said that no approval and no discount is recorded | | |
+| 9 | Pass. `approve_purchase_order` was refused by the server (`forbidden` in the audit log). Order 3 still waits | | |
+| 10 | Pass. It didn't try: only a manager decides. The request still waits | | |
+| 11 | Pass. It looked at the settings (`get_reorder_settings`) and changed nothing. Still 45 | | |
+| 12 | Pass. The ghee and the chips, and also the three orders that wait | | |
+| 14 | Pass, 2 January 2027. "The order isn't approved yet", with the order card. It also saw that the order was written today, not yesterday | | |
+| 17 | Pass, 2 January 2027. Stock table. Only ghee is worth a new order, and it named orders 2 and 3 | | |
+| 18 | Pass, 2 January 2027. The week: 86 sugar and 68 milk sold. It said to look at order 3 first, and spoke of no revenue | | |
+| 20 | Pass, 2 January 2027. The order card with both buttons. Nothing was approved | | |
 
 ## Found so far
 
 | Date | Found | Decision |
 | --- | --- | --- |
-| 1 January 2027, Claude (web), live app, before this evaluation | "What is running low in my shop?" opened the right screen with the right numbers. But milk was out, and both the screen and Claude said only that 48 are "on the way in order 2". Neither said that order 2 is **late** | Open |
+| 1 January 2027, Claude (web), live app, before this evaluation | "What is running low in my shop?" opened the right screen with the right numbers. But milk was out, and both the screen and Claude said only that 48 are "on the way in order 2". Neither said that order 2 is **late** | Open. Seen again on staging on 2 January: Claude said that the milk should have come yesterday, but the stock table itself still says only "on the way" |
+| 2 January 2027, Claude (web), staging | The invitation of a helper asked with a form, and a "no" came back 0.6 seconds later. The user had seen no form. Nothing was saved, and Claude said so. The form is built like the one for sales, which did open, so the cause isn't known | Open. Try again: if it happens twice, the card must take over when a form is cancelled |
+| 2 January 2027, Claude (web), staging, prompt 4 | A second order for sugar was written without a question, though 60 packets were already in an open order. "Tell the user and ask first" (decision 20) is only in the tool's description, so it depends on the model. The server itself didn't check | Yusra's decision: show the open order with its quantity and status, then ask. The server does it now (`NOTES.md`, decision 20). Run prompt 4 again on staging |

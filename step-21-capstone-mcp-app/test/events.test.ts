@@ -104,7 +104,10 @@ describe("when an event comes", () => {
 
   it("five changes at the same moment give five places, and none is missed", async () => {
     const start = (await news("order.waiting", null)).cursor;
-    await Promise.all([1, 2, 3, 4, 5].map((n) => order(n)));
+    // Five different goods: a second order for the same ones asks first (decision 20).
+    const goods = ["rice", "salt", "tea", "flour", "soap"];
+    for (const name of goods) await ok(boss, "save_product", { name, unit: "packets" });
+    await Promise.all(goods.map((product) => ok(helper, "create_purchase_order", { supplier: "grocer karim", items: [{ product, quantity: 1 }] })));
     const seen: number[] = [];
     let cursor = start;
     for (let more = true; more; ) {

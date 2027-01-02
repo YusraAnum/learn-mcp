@@ -9,4 +9,6 @@ select { font-family: inherit; color: inherit; background: var(--row); border: 1
 .why { margin: 4px 0 0; }
 .amount input { font-size: 22px; font-weight: 600; }
 .primary { width: 100%; margin-top: 16px; }
+/* Beside "Go back" in the question, it is only as wide as its words. */
+.footer .primary { width: auto; margin-top: 0; }
 .warning { margin: 12px 0 0; padding: 8px 10px; border: 1px solid currentColor; border-radius: var(--border-radius-md, 6px); color: var(--color-text-warning, light-dark(#8a5300, #f0b429)); }

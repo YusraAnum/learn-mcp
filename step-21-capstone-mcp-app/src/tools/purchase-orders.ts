@@ -9,8 +9,8 @@ import type { TenantContext } from "../tenant/context";
 import { requireAdmin, ToolInputError } from "./errors";
 import { ORDER_STATUSES, type OrderCard, type OrderList, type PurchaseOrder } from "./purchase-orders-output";
 import { readDailySales } from "./reorder-form";
-import { amount, findProducts, findSupplier, items, nameReader, nextNumber, num, supplierName, today } from "./stock-store";
-import { type Change, writeStock } from "./stock-write";
+import { amount, findProducts, findSupplier, items, nameReader, nextNumber, num, type Product, supplierName, today } from "./stock-store";
+import type { Change } from "./stock-write";
 
 const ORDERS = `
   SELECT o.order_number AS "order", s.name AS supplier, s.phone, o.status, o.ordered_on::text AS "orderedOn", o.expected_on::text AS "expectedOn",
@@ -48,15 +48,50 @@ function orderText(o: PurchaseOrder): string {
   return `Order ${o.order} to ${quoted(o.supplier)}${o.phone === null ? "" : ` (${quoted(o.phone)})`}: ${o.status.replace("_", " ")}, ${dates.join(", ")}, by ${quoted(o.createdBy)}\n${o.items.map((i) => `- ${amount(i.quantity, i.unit, i.product)}${progress(i)}`).join("\n")}`;
 }
 
+/**
+ * What is already ordered of these products and hasn't come, one line for each
+ * order: how many, from whom, and how far the order is (NOTES.md, decision 20).
+ * `except` is the order that the question itself is about.
+ */
+async function alreadyOrdered(db: Db, orgId: string, products: Product[], except?: number): Promise<string[]> {
+  const open = products.flatMap((p) => p.openOrders.filter((o) => o.order !== except).map((o) => ({ ...o, product: p.product, unit: p.unit })));
+  if (open.length === 0) return [];
+  const orders = new Map((await db.query<{ order: number; supplier: string; expectedOn: string | null }>(
+    `SELECT o.order_number AS "order", s.name AS supplier, o.expected_on::text AS "expectedOn"
+     FROM purchase_orders o JOIN suppliers s ON s.org_id = o.org_id AND s.supplier_id = o.supplier_id
+     WHERE o.org_id = $1 AND o.order_number = ANY($2::int[])`,
+    [orgId, open.map((o) => o.order)],
+  )).map((o) => [o.order, o]));
+  const lines = open.map((o) => {
+    const { supplier, expectedOn } = orders.get(o.order)!;
+    const progress = o.waiting ? "waiting for approval" : expectedOn === null ? "approved" : `expected ${expectedOn}${expectedOn < today() ? ", LATE" : ""}`;
+    return `- ${amount(o.quantity, o.unit, o.product)} in order ${o.order} to ${quoted(supplier)}: ${progress}`;
+  });
+  return lines.length <= MAX_OPEN_LINES ? lines : [...lines.slice(0, MAX_OPEN_LINES), `- and ${lines.length - MAX_OPEN_LINES} more`];
+}
+/** More than this and nobody reads the question. */
+const MAX_OPEN_LINES = 10;
+
 // --- create_purchase_order ---------------------------------------------------
 
 export const createOrderInput = z.object({
   supplier: supplierName,
   items: items.describe("What to order, one line for each product."),
+  confirmationToken,
 });
 
-export async function createOrder(tenant: TenantContext, input: z.infer<typeof createOrderInput>): Promise<PurchaseOrder> {
-  const saved = await writeStock(tenant, async (db) => {
+export const createOrder: Change<z.infer<typeof createOrderInput>, PurchaseOrder> = {
+  // A first order has nothing to lose: it waits for a manager. A second one for
+  // the same goods is easily a mistake, so the person who writes it says yes.
+  async question(db, tenant, input) {
+    const supplier = await findSupplier(db, tenant.orgId, input.supplier);
+    const products = await findProducts(db, tenant.orgId, input.items.map((i) => i.product));
+    const open = await alreadyOrdered(db, tenant.orgId, products);
+    if (open.length === 0) return null;
+    const wanted = products.map((p, i) => `- ${amount(input.items[i].quantity, p.unit, p.product)}`);
+    return { summary: `Already ordered, and not here yet:\n${open.join("\n")}\nDo you still want to write a new order to ${quoted(supplier.name)}?\n${wanted.join("\n")}\nThe new order comes on top of that. It waits for a manager's approval.`, type: "order" };
+  },
+  async apply(db, tenant, input) {
     const supplier = await findSupplier(db, tenant.orgId, input.supplier);
     const products = await findProducts(db, tenant.orgId, input.items.map((i) => i.product));
     const order = await nextNumber(db, tenant.orgId, "order");
@@ -66,10 +101,9 @@ export async function createOrder(tenant: TenantContext, input: z.infer<typeof c
        SELECT $1, $2, product_id, quantity FROM unnest($3::bigint[], $4::numeric[]) AS added (product_id, quantity)`,
       [tenant.orgId, order, products.map((p) => p.id), input.items.map((i) => i.quantity)],
     );
-    return readOrder(db, tenant.orgId, order);
-  });
-  return named(saved, await nameReader(tenant));
-}
+    return named(await readOrder(db, tenant.orgId, order), await nameReader(tenant));
+  },
+};
 export const createdOrderText = (o: PurchaseOrder): string => `${orderText(o)}\nIt waits for a manager's approval, and nothing was sent to the supplier.${DATA_NOTICE}`;
 
 // --- list_purchase_orders, get_purchase_order --------------------------------
@@ -183,7 +217,10 @@ export const approveOrder: Change<z.infer<typeof approveOrderInput>, PurchaseOrd
     if (expectedOn && Date.parse(expectedOn) - Date.parse(today()) > 365 * 86_400_000) throw new ToolInputError("The expected date is more than a year away. Nothing was changed.");
     const expected = decision === "approve" ? await expectedDay(db, tenant.orgId, order, expectedOn) : null;
     const end = decision === "approve" ? `${expected ? `Expected on ${expected}. If it is late, the app reminds you from the next morning.` : "No day is known for the delivery, so the app can't remind you if it is late."} The server doesn't contact the supplier: you still have to phone.` : "A rejected order can't be approved later.";
-    return { summary: `Do you really want to ${decision} this order?\n${orderText(o).replace(/, by ".*$/m, "")}\n${end}`, type: decision };
+    // The manager is the last one who can stop a double order.
+    const also = decision === "approve" ? await alreadyOrdered(db, tenant.orgId, await findProducts(db, tenant.orgId, o.items.map((i) => i.product)), order) : [];
+    const double = also.length === 0 ? "" : `\nALSO in another open order, so this comes on top:\n${also.join("\n")}`;
+    return { summary: `Do you really want to ${decision} this order?\n${orderText(o).replace(/, by ".*$/m, "")}${double}\n${end}`, type: decision };
   },
   async apply(db, tenant, { order, decision, expectedOn }) {
     await db.query(

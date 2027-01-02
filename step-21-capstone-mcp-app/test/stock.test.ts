@@ -499,7 +499,63 @@ describe("an order, from the helper's request to the delivery", () => {
   });
 
   it("gives two orders written at the same moment their own numbers", async () => {
-    const both = await Promise.all([ok(helper, "create_purchase_order", order30), ok(boss, "create_purchase_order", order30)]);
+    await ok(boss, "save_product", { name: "Oil", unit: "bottles" });
+    const both = await Promise.all([ok(helper, "create_purchase_order", order30), ok(boss, "create_purchase_order", { supplier: "grocer", items: [{ product: "oil", quantity: 5 }] })]);
     expect(both.map((o) => o.order).sort()).toEqual([1, 2]);
+  });
+});
+
+// Evaluation prompt 4, 2 January 2027: the model wrote a second order for sugar
+// and mentioned the first one afterwards. Now the server asks, not the model.
+describe("the goods are already in an open order (decision 20)", () => {
+  const more = { supplier: "grocer", items: [{ product: "sugar", quantity: 30 }] };
+  const count = async () => ((await ok(boss, "list_purchase_orders")).orders as unknown[]).length;
+  const first = async () => (await ok(helper, "create_purchase_order", { supplier: "grocer", items: [{ product: "sugar", quantity: 60 }] })).order as number;
+
+  it("the first order needs no yes: a manager decides on it anyway", async () => {
+    expect((await callOnce(helper, "create_purchase_order", more)).structuredContent).toMatchObject({ order: 1, status: "waiting" });
+  });
+
+  it("shows how many are ordered and how far that order is, and writes nothing before the yes", async () => {
+    const order = await first();
+    const asked = await question(helper, "create_purchase_order", more);
+    expect(asked.question).toContain(`- 60 packets of "Sugar" in order ${order} to "Grocer": waiting for approval`);
+    expect(asked.question).toMatch(/still want to write a new order to "Grocer"\?\n- 30 packets of "Sugar"/);
+    expect(await count()).toBe(1);
+    await ok(helper, "create_purchase_order", more); // and it isn't forbidden
+    expect(await count()).toBe(2);
+  });
+
+  it("says when the goods should come, that they are late, and only what is still to come", async () => {
+    const order = await first();
+    await ok(boss, "approve_purchase_order", { order, decision: "approve", expectedOn: today() });
+    expect((await question(helper, "create_purchase_order", more)).question).toContain(`in order ${order} to "Grocer": expected ${today()}\n`);
+    await ok(helper, "receive_goods", { order, items: [{ product: "sugar", quantity: 28 }] });
+    await forTenant(shared(boss.orgId), (db) => db.query("UPDATE purchase_orders SET expected_on = expected_on - 1 WHERE org_id = $1", [boss.orgId]), { write: true });
+    expect((await question(helper, "create_purchase_order", more)).question).toMatch(/- 32 packets of "Sugar" in order \d+ to "Grocer": expected [\d-]+, LATE/);
+  });
+
+  it("doesn't ask once the goods have come, or the order was rejected", async () => {
+    await ok(boss, "approve_purchase_order", { order: await first(), decision: "reject" });
+    const second = (await callOnce(helper, "create_purchase_order", more)).structuredContent;
+    expect(second.status).toBe("waiting");
+    await ok(boss, "approve_purchase_order", { order: second.order, decision: "approve" });
+    await ok(helper, "receive_goods", { order: second.order });
+    expect((await callOnce(helper, "create_purchase_order", more)).structuredContent.status).toBe("waiting");
+  });
+
+  it("tells the manager too, before they approve the second one, and not about the order itself", async () => {
+    const one = await first();
+    expect((await question(boss, "approve_purchase_order", { order: one, decision: "approve" })).question).not.toContain("ALSO");
+    const two = (await ok(helper, "create_purchase_order", more)).order as number;
+    const { question: text } = await question(boss, "approve_purchase_order", { order: two, decision: "approve" });
+    expect(text).toContain(`ALSO in another open order, so this comes on top:\n- 60 packets of "Sugar" in order ${one}`);
+    expect(text).not.toContain(`in order ${two} `);
+  });
+
+  it("two people order the same goods at the same moment: never two without a yes", async () => {
+    const answers = await Promise.all([callOnce(helper, "create_purchase_order", more), callOnce(boss, "create_purchase_order", more)]);
+    expect(answers.filter((a) => a.structuredContent?.order !== undefined)).toHaveLength(1);
+    expect(await count()).toBe(1);
   });
 });
