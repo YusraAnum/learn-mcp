@@ -27,12 +27,14 @@ Live `/mcp` URL: https://learn-mcp-step-21.learn-mcp-4.workers.dev/mcp
    | "I want to order sugar" | The form suggested 31: 14.3 a day × 5 days = 71.5, minus 41.4 left when the goods arrive (10 + 60 − 28.6) |
    | "Today 2 sugar were sold" (decision 21) | Nothing saved: the shop has no "sugar", did you mean "Sugar 1 kg"? After a yes, 8 left, and the same answer listed the new alerts: sugar, oil and milk low, order 2 late, a request waiting |
    | "Ok, I have seen all the alerts" | Five marked as read. Claude still named the two things to do: phone about the late order, decide the request |
-   | "Today 1 more Sugar 1 kg was sold" | 7 left, and no new alert. Claude took "1 more" as the yes and saved without showing the question: the known limit of the two-call way (SECURITY.md) |
-   | "Order 20 Chips from Sample Snacks", then "Approve order 4. The supplier said the goods come today" (decision 22) | Order 4, expected 1 January. Claude took the sentence as the yes again. In Cloudflare its run sleeps until 2 January, 9:00 in Pakistan. The result of that morning is still to come |
+   | "Today 1 more Sugar 1 kg was sold" | 7 left, and no new alert. Claude took "1 more" as the yes and saved without showing the question: fixed on 2 January 2027 (decision 24) |
+   | "Order 20 Chips from Sample Snacks", then "Approve order 4. The supplier said the goods come today" (decision 22) | Order 4, expected 1 January. Claude took the sentence as the yes again: fixed on 2 January 2027 (decision 24). In Cloudflare its run sleeps until 2 January, 9:00 in Pakistan. The result of that morning is still to come |
 
    Not tried there yet: saving an order from the form, the helper's account, a phone, and ChatGPT.
 - **1 January 2027, staging and the pipeline (prompt 7).** Staging is a second copy of the app, https://learn-mcp-step-21-staging.learn-mcp-4.workers.dev/mcp, with its own D1, its own Neon project, Hyperdrive config and secrets, and only the two made-up shops. It is there to catch what tests on an empty database can't: a migration that doesn't fit old records or touches other data, and an app that runs before or after its database changed. A separate Neon project, because in step 18 a review found that staging and production had the same database owner password. A push to `main` runs the tests, builds once and deploys to staging. The live app gets that same build only after Yusra approves it in GitHub (`RELEASE.md`, `.github/workflows/step-21.yml`). Known limit: the Cloudflare token can't be limited to one Worker, so GitHub's rules (only `main`, and the approval) protect the live app.
-- **Checks:** 314 tests pass, and the typecheck, build and architecture check pass.
+- **1 January 2027, the first release through the pipeline.** Commit `9b409da`. The first run stopped at staging, before the live app: Cloudflare refused the token saved in GitHub (error 9106), because something else had been pasted in its place. After a new token value the second run passed on staging, waited, and went live when Yusra approved it: version `28efc403`, 314 tests passed on GitHub too, smoke check passed. No app code or database change in it. The way back was `f0ff82c0`. Not done for this release: a signed-in check on staging that no shop sees another. It is due before the next one.
+- **2 January 2027, the confirm card (decision 24).** Looked at in the preview at phone width, light and dark: saved, not saved, a card that was already used, and a chat app that lets screens call nothing. Not tried yet in a real AI app. To check there, on staging: that Claude and ChatGPT open the card, and keep its token from their model.
+- **Checks:** 319 tests pass, and the typecheck, build and architecture check pass.
 
 ## Design decisions
 
@@ -128,6 +130,8 @@ Made by Claude while building, to be agreed by Yusra:
 - **A product can't be renamed or deleted,** because its history hangs on it.
 - **"Today" is the day in Pakistan,** not in UTC.
 
+24. **What the AI heard and what the person agreed to are not the same thing.** Yusra's principle, 1 January 2027, after Claude approved order 4 without showing the question. The AI can hear 40 for 14. So every change that needs a yes, for stock and for approvals alike, opens a card with the quantities or the order and a button, and only that tap saves it. Before, the token that saves was given to the model, which was asked to wait for a yes. Now the model never gets it. Yusra chose this over a yes in words, which would let Moiz do everything by voice: he can still speak the sales, but he taps to save. An order that waits for approval and a request for damaged goods still need no tap, because a manager decides on them anyway. A new product with an opening stock now asks too.
+
 ## Tables
 
 Every table below also has `org_id`, and it is part of every key.
@@ -181,6 +185,7 @@ Added by Claude from decision 7, to be agreed:
 | "What is about to run out?" | Stock table (built) | Product, quantity, reorder level and status, the most urgent first. The status is a word as well as a colour |
 | "I want to order sugar" | Reorder form (built) | Product, stock, reorder level, daily sales, delivery time, a warning if it may run out first, suggested quantity, supplier |
 | "Show order 101, I want to approve it" | Purchase-order card (built) | Products, quantity, stock, daily sales, reorder level, supplier, dates, who prepared it, history; for the manager approve and reject, each with a confirmation |
+| "Today 14 sugar were sold", "Approve order 101", or any change that needs a yes | Confirm card (built) | What is about to be saved, word for word, with the button that saves it and one that doesn't |
 | "How was the shop this week?" | Dashboard (built) | Four parts: sold this week in quantities (the app holds no prices), low stock, goods in and damaged, purchase orders |
 
 ## Extras (draft)

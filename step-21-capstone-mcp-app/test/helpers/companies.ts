@@ -23,10 +23,10 @@ export async function callOnce(user: SignedIn, name: string, args: Record<string
   return rpc(user.token, "tools/call", { name, arguments: args });
 }
 
-/** A call by a user who says yes when they are asked. */
+/** A call by a user who taps the button on the card when they are asked. */
 export async function callTool(user: SignedIn, name: string, args: Record<string, unknown> = {}) {
   const answer = await callOnce(user, name, args);
-  const token = answer.structuredContent?.confirmation?.token;
+  const token = answer._meta?.confirmation?.token;
   return token ? callOnce(user, name, { ...args, confirmationToken: token }) : answer;
 }
 

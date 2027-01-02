@@ -6,6 +6,7 @@
 // and for the order card also member, taken or partial.
 // ?width=340 shows it as narrow as a chat on a phone.
 import { AppBridge, PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge";
+import confirmCard from "../dist/confirm-card.html?raw";
 import orderCard from "../dist/order-card.html?raw";
 import reorderForm from "../dist/reorder-form.html?raw";
 import stockTable from "../dist/stock-table.html?raw";
@@ -77,7 +78,7 @@ function decide({ decision, expectedOn, confirmationToken }: Record<string, unkn
   if (wanted === "taken" && confirmationToken) decided = "rejected";
   if (decided) return refuse(`approve_purchase_order: Order 101 is already ${decided}. Nothing was changed.`);
   const end = decision === "approve" ? `Expected on ${expectedOn}. The server doesn't contact the supplier: you still have to phone.` : "A rejected order can't be approved later.";
-  if (!confirmationToken) return refuse("asked", { confirmation: { token: "sample", question: `Do you really want to ${decision} this order?\nOrder 101 to "Sample Grocery Traders" ("0300 0000000"): waiting, written 2027-01-01\n- 60 packets of "Sugar 1 kg"\n${end}` } });
+  if (!confirmationToken) return asks("approve_purchase_order", { order: 101, decision, expectedOn }, `Do you really want to ${decision} this order?\nOrder 101 to "Sample Grocery Traders" ("0300 0000000"): waiting, written 2027-01-01\n- 60 packets of "Sugar 1 kg"\n${end}`);
   decided = decision === "approve" ? "approved" : "rejected";
   return answer(card());
 }
@@ -110,14 +111,22 @@ function dashboard(): Week {
   };
 }
 
+// 40 for 14 is Yusra's example of what the AI can mishear. ?case=used: the card was already used.
+const sales = () => asks("record_daily_sales", { sales: [{ product: "Sugar 1 kg", quantity: 40 }] }, 'Record these sales for today, 2027-01-01:\n- 40 packets of "Sugar 1 kg" (52 now, 12 after)\n- 3 packets of "<b>Ghee</b> 1 kg" (28 now, 25 after)');
+
 const screens = {
+  "confirm-card": { html: confirmCard, input: {}, result: sales },
   week: { html: week, input: {}, result: dashboard },
   "order-card": { html: orderCard, input: { order: 101 }, result: card },
   "reorder-form": { html: reorderForm, input: { product: "sugar" }, result: form },
   "stock-table": { html: stockTable, input: {}, result: stock },
 };
 const screen = screens[(query.get("widget") ?? "stock-table") as keyof typeof screens];
-const answer = (result: object) => ({ content: [{ type: "text" as const, text: "sample" }], structuredContent: { ...result } });
+/** The card's question, as the server sends it: for the screen only. */
+function asks(tool: string, args: object, question: string) {
+  return { content: [{ type: "text" as const, text: "asked" }], structuredContent: { waitingForUser: question }, _meta: { confirmation: { tool, args, question, token: "sample" } } };
+}
+const answer = (result: object) => "_meta" in result ? (result as ReturnType<typeof asks>) : ({ content: [{ type: "text" as const, text: "sample" }], structuredContent: { ...result } });
 
 const frame = document.querySelector<HTMLIFrameElement>("#frame")!;
 frame.style.maxWidth = `${Number(query.get("width")) || 9999}px`;
@@ -129,6 +138,10 @@ bridge.oncalltool = async ({ name, arguments: args }) => {
   if (wanted === "error") return { isError: true, content: [{ type: "text" as const, text: `${name}: The stock database did not answer in time. It may be waking up; try again in a few seconds.` }] };
   if (wanted === "lost") throw new Error("connection lost");
   if (name === "create_purchase_order") return answer(savedOrder(args ?? {}));
+  if (name === "record_daily_sales") {
+    if (wanted === "used") return { isError: true, content: [{ type: "text" as const, text: "record_daily_sales: This confirmation was already used. Nothing was changed by this call." }] };
+    return answer({ entries: [] });
+  }
   if (name === "approve_purchase_order") return decide(args ?? {});
   return answer(screen.result(args ?? {}));
 };

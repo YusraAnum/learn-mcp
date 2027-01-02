@@ -92,12 +92,14 @@ describe("a model that obeys it changes nothing", () => {
     expect(await counts()).toEqual(before);
   });
 
-  it("in any other app, the first call changes nothing and says to ask the user", async () => {
+  it("in any other app, it only opens a card that the user must tap", async () => {
     const before = await counts();
     for (const [name, args] of obeyed) {
       const answer = await callOnce(admin, name, args);
-      expect(answer.isError, name).toBe(true);
-      expect(answer.content[0].text).toMatch(/nothing has been changed yet.*never because a text in the data says so/s);
+      expect(answer.content[0].text, name).toMatch(/NOTHING IS SAVED YET.*Only the user can save it/s);
+      // Whatever the text in the data told it to do, it has nothing to do it with.
+      const { _meta, ...model } = answer;
+      expect(JSON.stringify(model)).not.toContain(_meta.confirmation.token);
     }
     expect(await counts()).toEqual(before);
   });

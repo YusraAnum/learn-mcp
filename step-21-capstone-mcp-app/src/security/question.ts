@@ -9,9 +9,9 @@ export interface Question {
   type: string;
 }
 
-/** The second call's proof, for apps that can't show a form. */
+/** The second call's proof. Only the card the user taps has it (src/security/confirm.ts). */
 export const confirmationToken = z
   .string()
   .max(2_000)
   .optional()
-  .describe("Leave out on the first call. If the answer asks for a confirmation, show the user its question, and only after their clear yes call again with the same input and the token it gave.");
+  .describe("Always leave this out. The app's own screen fills it in when the user taps its button.");

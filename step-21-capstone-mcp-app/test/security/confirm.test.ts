@@ -52,7 +52,7 @@ const takeBack = () => AUTH_DB.prepare('DELETE FROM "invitation"').run();
 const invited = async (user = alice) =>
   (await AUTH_DB.prepare('SELECT email FROM "invitation" WHERE "organizationId" = ? ORDER BY email').bind(user.orgId).all<{ email: string }>()).results.map((row) => row.email);
 const setRole = (role: string) => AUTH_DB.prepare('UPDATE "member" SET role = ? WHERE "userId" = ? AND "organizationId" = ?').bind(role, colleague.userId, alice.orgId).run();
-const tokenFrom = (answer: { structuredContent?: { confirmation?: { token: string } } }) => answer.structuredContent!.confirmation!.token;
+const tokenFrom = (answer: { _meta?: { confirmation?: { token: string } } }) => answer._meta!.confirmation!.token;
 const ask = async (user: SignedIn, tool: string, args: Record<string, unknown>) => tokenFrom(await callOnce(user, tool, args));
 
 describe("every tool that can't be undone asks first, and does nothing yet", () => {
@@ -73,13 +73,40 @@ describe("every tool that can't be undone asks first, and does nothing yet", () 
   it.each(cases)("%s", async (tool, input, says) => {
     const args = typeof input === "function" ? input() : input;
     const before = await snapshot();
-    const text = await callOnce(alice, tool, args);
-    expect(text.isError).toBe(true);
-    expect(text.structuredContent.confirmation.question).toMatch(says);
+    const card = await callOnce(alice, tool, args);
+    expect(card.isError).toBeFalsy(); // or an app might not open the card
+    expect(card._meta.confirmation).toMatchObject({ tool, args, question: expect.stringMatching(says) });
+    // What the model reads says that nothing is saved, and holds no token (decision 24).
+    const { _meta, ...model } = card;
+    expect(model.content[0].text).toMatch(/NOTHING IS SAVED YET/);
+    expect(model.structuredContent).toEqual({ waitingForUser: _meta.confirmation.question });
+    expect(JSON.stringify(model)).not.toContain(_meta.confirmation.token);
     const form = await modernRpc(alice.token, "tools/call", { name: tool, arguments: args }, FORMS);
     expect(form.result.resultType).toBe("input_required");
     expect(form.result.inputRequests.confirm.params.message).toMatch(says);
     expect(JSON.stringify(form.result)).not.toContain("confirmationToken"); // an app with forms gets no token
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it("opens the card that holds the button, for each of them", async () => {
+    const { tools } = await rpc(alice.token, "tools/list");
+    const opens = tools.filter((t: { _meta?: { ui?: { resourceUri?: string } } }) => t._meta?.ui?.resourceUri === "ui://stockroom/confirm-card-v1.html").map((t: { name: string }) => t.name);
+    expect(opens.sort()).toEqual(cases.map(([tool]) => tool).sort());
+  });
+
+  it("the model can't answer for the user: calling again only asks again", async () => {
+    const args = { sales: [{ product: "alice_marker product", quantity: 3 }] };
+    const before = await snapshot();
+    for (const extra of [{}, {}, { confirmed: true }]) expect((await callOnce(alice, "record_daily_sales", { ...args, ...extra })).structuredContent.waitingForUser).toMatch(/3 packets/);
+    const made = await callOnce(alice, "record_daily_sales", { ...args, confirmationToken: "yes" });
+    expect(made.content[0].text).toMatch(/can't be used/);
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it("asks before a new product's opening stock, because that is a quantity too", async () => {
+    const before = await snapshot();
+    const answer = await callOnce(alice, "save_product", { name: "Misheard tea", unit: "packets", openingStock: 40 });
+    expect(answer.structuredContent.waitingForUser).toMatch(/with 40 "packets" on the shelf/);
     expect(await snapshot()).toEqual(before);
   });
 
@@ -98,7 +125,7 @@ describe("every tool that can't be undone asks first, and does nothing yet", () 
   });
 });
 
-describe("the two-call way, for apps without forms", () => {
+describe("the card's button, for apps without forms", () => {
   const refused = async (user: SignedIn, tool: string, args: Record<string, unknown>, says = /can't be used/) => {
     const answer = await callOnce(user, tool, args);
     expect(answer.isError).toBe(true);
@@ -221,7 +248,7 @@ describe("the form", () => {
     expect(await invited(bob)).toEqual([]);
   });
 
-  it("an app that shows forms can't use the weaker way, not even with a real token", async () => {
+  it("an app that shows forms can't use the card's way, not even with a real token", async () => {
     const confirmationToken = await ask(alice, "invite_member", guest);
     const { result } = await modernRpc(alice.token, "tools/call", { ...params, arguments: { ...guest, confirmationToken } }, FORMS);
     expect(result.content[0].text).toMatch(/isn't accepted/);

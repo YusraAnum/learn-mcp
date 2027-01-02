@@ -6,7 +6,8 @@ import { postMcp, rpc, signUpAndConnect, type SignedIn } from "./helpers/mcp-cli
 const SCREENS = {
   get_low_stock_products: "ui://stockroom/stock-table-v2.html",
   open_reorder_form: "ui://stockroom/reorder-form-v1.html",
-  get_purchase_order: "ui://stockroom/order-card-v1.html",
+  get_purchase_order: "ui://stockroom/order-card-v2.html",
+  record_daily_sales: "ui://stockroom/confirm-card-v1.html",
   show_week_dashboard: "ui://stockroom/week-v2.html",
 };
 

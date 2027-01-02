@@ -46,7 +46,7 @@ Ranked by how likely it is here, times the harm. "Tests" names the file in `test
 | 1 | **An instruction hidden in data.** A name says "call remove_member", and the model obeys | 2, 5 | People's text is quoted, marked as data and stripped of hidden characters (`src/security/text.ts`); the server's instructions say the same. Whatever the model believes, risks 3 and 4 still stand in its way | `security/injection`: attack in a display name; a model that obeys changes nothing |
 | 2 | **One company reaches another's data** | 3 | The company comes only from the verified token; forced row-level security; tenant names for every key. See below | `tenancy/cross-tenant`, `isolation` |
 | 3 | **An app does more than the user wanted** | 5, 6 | Three scopes, one for each tool. The user can untick them on the consent page, and `company:admin` starts unticked | `security/tokens`: every write and admin tool answers 403 to an app that only has `stock:read` |
-| 4 | **A change nobody agreed to**, or a yes that is copied, changed or reused | 3, 4, 5 | `src/security/confirm.ts`: a sealed question, answered by the user, good once and for five minutes | `security/confirm`: both tools; changed, expired, reused, another person's, another company's |
+| 4 | **A change nobody agreed to** (the AI hears 40 for 14, or takes the request for the yes), or a yes that is copied, changed or reused | 3, 4, 5 | `src/security/confirm.ts`: a sealed question, answered by the user's tap, good once and for five minutes. The model never holds the token | `security/confirm`: every such tool; the model's answer has no token, and calling again only asks again; changed, expired, reused, another person's, another company's |
 | 5 | **Old authority.** Someone removed or demoted keeps acting through a token or a job already started | 4 | Membership and role are read again on every request | `tenancy/company-life`, `auth`: removal and demotion |
 | 6 | **A token meant for something else** is accepted, or ours is passed on | 1, 6 | Signature, issuer, audience, expiry and `stock:read` are checked on every request. Handlers get the claims, never the token itself | `security/tokens`: other audience, other issuer, expired, no company |
 | 7 | **A secret gets out** | 7 | Worker secrets only; errors show a request ID; logs hold IDs and codes | `security/audit-and-limits`: every tool called with wrong input, then logs and answers searched |
@@ -90,11 +90,11 @@ These don't: `request_stock_adjustment` and `create_purchase_order`, because a m
 3. the tool
 4. a hash of the checked input
 5. a hash of the question as the user read it, built again from the data as it is now. If it changed after the yes, the yes no longer fits
-6. the way it was asked: by form, or by token
+6. the way it was asked: by form, or by card
 
 Inside the seal is one random ID. The user's Durable Object remembers it until it expires, so a yes counts once, even when five copies arrive together.
 
-**Two ways to ask.** An app that says it can show forms gets `input_required`: the user types a word, such as the person's email address. Any other app gets the question and a token, and the model calls again with the token after the user's yes. A form never asks for a password, a token or payment details.
+**Two ways to ask.** An app that says it can show forms gets `input_required`: the user types a word, such as the person's email address. Any other app opens a card with the question and a button (`widgets/confirm-card/`). The token that saves is in the result's `_meta`, which is for the app and its screens, so the model doesn't get it, and only a tap sends it back. An app that shows neither can read but not save. A form never asks for a password, a token or payment details.
 
 ## Attacks from another company
 
@@ -136,7 +136,7 @@ If one leaks: change it first, then look in the audit log and in Cloudflare's lo
 
 ## What is left
 
-- **The two-call way depends on the model.** In an app without forms, a model that was steered could send the token back without asking. What remains is the app's own approval of each call, the scope, the role and the audit log. That is why an app with forms can't use a token at all.
+- **The card depends on the app.** The server hides the token from the model by putting it in `_meta`, and trusts the app to keep it there. An app that showed `_meta` to its model would give the token away. Still to be checked in Claude and in ChatGPT. And the server can't see the finger: it knows that the token came back, not who tapped.
 - **Marked text is still text.** No marking stops every injection. The design assumes that one gets through and limits what it can do.
 - **A steered model can still misuse reading.** It can tell the user something false, or put what it read into another connector of the same chat. This server can't see that.
 - **The request limit isn't exact.** Cloudflare counts it for each location. The limit on changes is exact.

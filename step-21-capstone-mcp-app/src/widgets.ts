@@ -7,6 +7,7 @@
 // screen only as the result of a tool call, which is scoped to the caller.
 import { registerAppResource, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import type { McpServer } from "@modelcontextprotocol/server";
+import confirmCardHtml from "../widgets/dist/confirm-card.html?raw";
 import orderCardHtml from "../widgets/dist/order-card.html?raw";
 import reorderFormHtml from "../widgets/dist/reorder-form.html?raw";
 import stockTableHtml from "../widgets/dist/stock-table.html?raw";
@@ -25,7 +26,8 @@ interface ScreenFile {
 }
 
 export const STOCK_TABLE_URI = "ui://stockroom/stock-table-v2.html";
-export const ORDER_CARD_URI = "ui://stockroom/order-card-v1.html";
+export const ORDER_CARD_URI = "ui://stockroom/order-card-v2.html";
+export const CONFIRM_URI = "ui://stockroom/confirm-card-v1.html";
 export const WEEK_URI = "ui://stockroom/week-v2.html";
 export const REORDER_FORM_URI = "ui://stockroom/reorder-form-v1.html";
 
@@ -48,6 +50,12 @@ const SCREENS: ScreenFile[] = [
     uri: ORDER_CARD_URI,
     description: "One order with its history, and for a manager the buttons to approve or reject it. For a new order, use the reorder form.",
     html: orderCardHtml,
+  },
+  {
+    name: "confirm-card",
+    uri: CONFIRM_URI,
+    description: "What is about to be saved, word for word, and the button that saves it. Every tool that changes something important opens it.",
+    html: confirmCardHtml,
   },
   {
     name: "week",

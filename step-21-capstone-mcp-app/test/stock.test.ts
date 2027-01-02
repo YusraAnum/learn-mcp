@@ -26,7 +26,7 @@ async function ok(user: SignedIn, tool: string, args: Record<string, unknown> = 
   expect(answer.isError, answer.content[0].text).toBeFalsy();
   return answer.structuredContent;
 }
-const question = async (user: SignedIn, tool: string, args: Record<string, unknown>): Promise<{ question: string; token: string }> => (await callOnce(user, tool, args)).structuredContent.confirmation;
+const question = async (user: SignedIn, tool: string, args: Record<string, unknown>): Promise<{ question: string; token: string }> => (await callOnce(user, tool, args))._meta.confirmation;
 const refusal = async (user: SignedIn, tool: string, args: Record<string, unknown>): Promise<string> => {
   const answer = await callTool(user, tool, args);
   expect(answer.isError).toBe(true);

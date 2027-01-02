@@ -1,0 +1,5 @@
+h1 { font-size: 17px; }
+/* Big enough for a thumb, and apart from each other. */
+button { min-height: 44px; }
+.footer { gap: 14px; flex-wrap: wrap; }
+.question { font-size: 16px; white-space: pre-line; overflow-wrap: anywhere; }

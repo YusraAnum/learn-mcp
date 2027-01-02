@@ -14,12 +14,12 @@ export function Field({ title, ...input }: { title: string } & InputHTMLAttribut
  * The server's own question, word for word, with a way back. The screen never
  * writes this question itself: the server knows what is about to happen.
  */
-export function Confirm({ title, question, yes, onYes, onBack }: { title: string; question: string; yes: string; onYes: () => void; onBack: () => void }) {
+export function Confirm({ title, question, yes, no = "Go back", onYes, onBack }: { title: string; question: string; yes: string; no?: string; onYes: () => void; onBack: () => void }) {
   return (
     <div role="alertdialog" aria-label={title}>
       <p className="question">{question}</p>
       <div className="footer">
-        <button type="button" onClick={onBack}>Go back</button>
+        <button type="button" onClick={onBack}>{no}</button>
         <button type="button" className="primary" onClick={onYes}>{yes}</button>
       </div>
     </div>

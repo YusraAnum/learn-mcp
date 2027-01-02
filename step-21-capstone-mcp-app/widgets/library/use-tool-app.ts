@@ -14,6 +14,15 @@ export function resultText(result: ToolResult): string {
 /** The server answered, and the answer was no. Its message is written for the user. */
 export class ToolRefused extends Error {}
 
+/** What the server asks before it saves. It is in _meta, where the model doesn't see it. */
+export interface Ask {
+  tool: string;
+  args: Record<string, unknown>;
+  question: string;
+  token: string;
+}
+const askIn = (result: ToolResult) => (result._meta as { confirmation?: Ask } | undefined)?.confirmation ?? null;
+
 /** The server wants the user's yes first. The question is written for the user; the token goes back with the same call. */
 export class ConfirmationNeeded extends Error {
   constructor(readonly question: string, readonly token: string) {
@@ -26,6 +35,8 @@ export interface ToolApp<Data> {
   input: Record<string, unknown>;
   /** The tool's structured result; null until it arrives. */
   data: Data | null;
+  /** The question this screen was opened with, if there is one. */
+  ask: Ask | null;
   /** Why there is nothing to show, in words for the user. */
   error: string | null;
   /** False when this host doesn't let a widget call tools. */
@@ -39,6 +50,7 @@ export interface ToolApp<Data> {
 export function useToolApp<Data>(name: string): ToolApp<Data> {
   const [input, setInput] = useState<Record<string, unknown>>({});
   const [data, setData] = useState<Data | null>(null);
+  const [ask, setAsk] = useState<Ask | null>(null);
   const [toolError, setToolError] = useState<string | null>(null);
 
   const { app, error } = useApp({
@@ -53,6 +65,7 @@ export function useToolApp<Data>(name: string): ToolApp<Data> {
           return;
         }
         setToolError(null);
+        setAsk(askIn(result));
         setData(result.structuredContent as Data);
       };
       created.ontoolcancelled = () => setToolError("The request was cancelled.");
@@ -63,13 +76,14 @@ export function useToolApp<Data>(name: string): ToolApp<Data> {
   return {
     input,
     data,
+    ask,
     error: error ? "This screen couldn't connect to the chat." : toolError,
     canCallTools: Boolean(app?.getHostCapabilities()?.serverTools),
     async callTool<Result>(tool: string, args: Record<string, unknown>) {
       if (!app) throw new Error("This screen isn't connected to the chat yet.");
       const result = await app.callServerTool({ name: tool, arguments: args });
-      const ask = (result.structuredContent as { confirmation?: { question: string; token: string } } | undefined)?.confirmation;
-      if (result.isError && ask) throw new ConfirmationNeeded(ask.question, ask.token);
+      const asked = askIn(result);
+      if (asked) throw new ConfirmationNeeded(asked.question, asked.token);
       if (result.isError || !result.structuredContent) {
         // The tool's name at the front helps a model, not the person reading this.
         const text = resultText(result);

@@ -63,7 +63,10 @@ export const saveProduct: Change<z.infer<typeof saveProductInput>, StockLine> = 
     requireAdmin(tenant, "save_product");
     if (input.supplier) await findSupplier(db, tenant.orgId, input.supplier);
     const [old] = await db.query<{ name: string; unit: string }>("SELECT name, unit FROM products WHERE org_id = $1 AND lower(name) = lower($2)", [tenant.orgId, input.name]);
-    if (!old) return null;
+    if (!old) {
+      // A new name on its own loses nothing. A quantity may have been misheard.
+      return input.openingStock ? { summary: `Add product ${quoted(input.name)}, with ${num(input.openingStock)} ${quoted(input.unit)} on the shelf now.`, type: "save" } : null;
+    }
     if (input.openingStock !== undefined) throw new ToolInputError(`${quoted(old.name)} exists already, so it has no opening stock. Nothing was saved. After a count, use request_stock_adjustment.`);
     return { summary: `Change product ${quoted(old.name)}: counted in ${quoted(input.unit)} (now ${quoted(old.unit)})${input.supplier ? `, usual supplier ${quoted(input.supplier)}` : ""}. The quantities stay as they are.`, type: "save" };
   },
